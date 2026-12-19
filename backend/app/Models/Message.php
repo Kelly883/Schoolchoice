@@ -16,25 +16,32 @@ class Message extends Model
         'body',
         'read_at',
         'parent_id',
+        'thread_id',
     ];
 
     protected $casts = [
         'read_at' => 'datetime',
     ];
 
-    /**
-     * Get the sender.
-     */
     public function sender()
     {
         return $this->belongsTo(User::class, 'sender_id');
     }
 
-    /**
-     * Get the recipient.
-     */
     public function recipient()
     {
         return $this->belongsTo(User::class, 'recipient_id');
+    }
+
+    /** Root message of this conversation (itself for a thread root). */
+    public function thread()
+    {
+        return $this->belongsTo(Message::class, 'thread_id');
+    }
+
+    /** Message this one directly replies to, if any. */
+    public function parentMessage()
+    {
+        return $this->belongsTo(Message::class, 'parent_id');
     }
 }

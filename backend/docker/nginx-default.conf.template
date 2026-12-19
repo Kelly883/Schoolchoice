@@ -1,0 +1,65 @@
+# Server block template; ${PORT} is substituted by the entrypoint
+# (8080 in compose, platform-injected on Render).
+server {
+    listen ${PORT};
+    server_name _;
+
+    # Only the Laravel public/ directory is web-accessible. In
+    # particular storage/app/private (children's documents) is outside
+    # this root and is never served as a static file.
+    root /var/www/html/public;
+    index index.php;
+
+    # Admissions/portal document uploads.
+    client_max_body_size 25m;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    # Belt-and-braces: even if a symlink mistake ever exposed the
+    # private disk under /storage, refuse to serve it.
+    location ^~ /storage/private/ {
+        return 404;
+    }
+    location ^~ /storage/app/ {
+        return 404;
+    }
+
+    # Public-disk images via the public/storage symlink.
+    location ^~ /storage/ {
+        try_files $uri =404;
+        expires 7d;
+        add_header Cache-Control "public";
+        access_log off;
+    }
+
+    # Static assets shipped in public/.
+    location ~* \.(?:css|js|jpg|jpeg|png|gif|ico|svg|webp|woff2?)$ {
+        try_files $uri =404;
+        expires 7d;
+        access_log off;
+    }
+
+    # Deny dotfiles (.env, .git, ...) except ACME challenges.
+    location ~ /\.(?!well-known).* {
+        deny all;
+        return 404;
+    }
+
+    # Single PHP entry point; no other .php file is executable via HTTP.
+    location = /index.php {
+        fastcgi_pass 127.0.0.1:9000;
+        fastcgi_index index.php;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
+        fastcgi_read_timeout 60s;
+        # Forwarded proto/host reach Laravel via fastcgi_params headers;
+        # bootstrap/app.php trustProxies() decides whether to honour them.
+    }
+
+    location ~ \.php$ {
+        return 404;
+    }
+}

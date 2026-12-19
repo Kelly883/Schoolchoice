@@ -15,20 +15,43 @@ const playfair = Playfair_Display({
 
 import '@/styles/globals.css';
 import { AuthProvider } from '@/lib/auth/AuthContext';
-import { ProtectedRoute } from '@/lib/auth/ProtectedRoute';
+import { getMetadataBase, getSiteUrl } from '@/lib/site-url';
+import { getSchoolSettings } from '@/lib/public-site';
 
-export const metadata: Metadata = {
-  title: {
-    default: 'SchoolName - Excellence in Education',
-    template: '%s | SchoolName',
-  },
-  description: 'Premium public school offering world-class education from early years through secondary school.',
-  keywords: ['school', 'education', 'admissions', 'primary', 'secondary', 'Nigeria'],
-  openGraph: {
-    type: 'website',
-    siteName: 'SchoolName',
-  },
-};
+/**
+ * Brand comes from the persisted school settings (Admin → Settings) via
+ * the public settings endpoint, with a generic fallback when the backend
+ * is unreachable or the school has not set its name yet.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSchoolSettings();
+  const name = settings.schoolName;
+  const description = `${name} offers early years, primary and secondary education. Explore our programmes, admissions, news and events, or book a school tour.`;
+  return {
+    metadataBase: getMetadataBase(),
+    title: {
+      default: `${name} — Excellence in Education`,
+      template: `%s | ${name}`,
+    },
+    description,
+    keywords: ['school', 'education', 'admissions', 'primary', 'secondary', 'Nigeria'],
+    icons: { icon: '/favicon.svg' },
+    openGraph: {
+      type: 'website',
+      siteName: name,
+      title: `${name} — Excellence in Education`,
+      description,
+      url: getSiteUrl(),
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: `${name} — Excellence in Education`,
+      description,
+      images: ['/og-image.png'],
+    },
+  };
+}
 
 export default function RootLayout({
   children,

@@ -1,5 +1,12 @@
-import { PublicLayout } from '@/components/layout';
+import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { pageMetadata } from '@/lib/public-site';
+
+export const metadata = pageMetadata({
+  title: 'Secondary School',
+  description: 'Junior and senior secondary education, preparing students for national examinations and future pathways.',
+  path: '/academics/secondary',
+});
 
 export default function SecondaryPage() {
   const keyStages = [
@@ -31,7 +38,7 @@ export default function SecondaryPage() {
         />
 
         <div className="mb-12">
-          <h3 className="text-2xl font-bold text-neutral-900 mb-6">Our Approach</h3>
+          <h2 className="text-2xl font-bold text-neutral-900 mb-6">Our Approach</h2>
           <div className="card card-padded">
             <p className="text-lg text-neutral-600 leading-relaxed mb-6">
               Our Secondary School experience challenges students academically while nurturing their unique talents and interests. We guide them through crucial decision-making about their futures with comprehensive university and career counseling support.
@@ -39,13 +46,13 @@ export default function SecondaryPage() {
 
             <div className="grid md:grid-cols-2 gap-6">
               <div>
-                <h4 className="text-xl font-semibold text-neutral-900 mb-3">Academic Excellence</h4>
+                <h3 className="text-xl font-semibold text-neutral-900 mb-3">Academic Excellence</h3>
                 <p className="text-neutral-600">
-                  Rigorous preparation for national and international examinations with a track record of our students achieving above-average results.
+                  Structured preparation for national examinations, with regular assessment so students and parents always know where they stand.
                 </p>
               </div>
               <div>
-                <h4 className="text-xl font-semibold text-neutral-900 mb-3">Career Guidance</h4>
+                <h3 className="text-xl font-semibold text-neutral-900 mb-3">Career Guidance</h3>
                 <p className="text-neutral-600">
                   Personalized counseling to help students choose the right pathways for their aspirations, whether university, TVET, or creative industries.
                 </p>
@@ -55,11 +62,11 @@ export default function SecondaryPage() {
         </div>
 
         <section className="mb-12">
-          <h3 className="text-2xl font-bold text-neutral-900 mb-6">Key Stages</h3>
+          <h2 className="text-2xl font-bold text-neutral-900 mb-6">Key Stages</h2>
           <div className="space-y-6">
             {keyStages.map((ks) => (
               <div key={ks.level} className="card card-padded">
-                <h4 className="text-xl font-semibold text-neutral-900 mb-2">{ks.level} ({ks.age})</h4>
+                <h3 className="text-xl font-semibold text-neutral-900 mb-2">{ks.level} ({ks.age})</h3>
                 <p className="text-neutral-600">{ks.description}</p>
               </div>
             ))}
@@ -67,7 +74,7 @@ export default function SecondaryPage() {
         </section>
 
         <section>
-          <h3 className="text-2xl font-bold text-neutral-900 mb-6">Academic Streams</h3>
+          <h2 className="text-2xl font-bold text-neutral-900 mb-6">Academic Streams</h2>
           <div className="card card-padded">
             <ul className="space-y-3">
               {streams.map((stream) => (
@@ -81,15 +88,15 @@ export default function SecondaryPage() {
         </section>
 
         <section className="mt-12">
-          <h3 className="text-2xl font-bold text-neutral-900 mb-6">University Pathways</h3>
+          <h2 className="text-2xl font-bold text-neutral-900 mb-6">Pathways After Secondary</h2>
           <div className="card card-padded">
-            <p className="text-neutral-600 text-center mb-4">
-              In recent years, our secondary students have gained admission to:
+            <p className="text-neutral-600 leading-relaxed">
+              In senior secondary, students choose subject combinations for
+              science, arts, social science or technical pathways, and
+              receive guidance on university, polytechnic and vocational
+              applications — including subject choices, examination entry
+              and application deadlines.
             </p>
-            <div className="text-center text-neutral-600">
-              <p className="text-3xl font-bold text-primary-600 mb-2">95%+</p>
-              <p className="text-sm">University acceptance rate</p>
-            </div>
           </div>
         </section>
       </div>

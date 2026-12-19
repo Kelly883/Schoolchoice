@@ -25,4 +25,9 @@ class News extends Model
         'published_at' => 'datetime',
         'is_published' => 'boolean',
     ];
+
+    public function publisher()
+    {
+        return $this->belongsTo(User::class, 'published_by');
+    }
 }

@@ -2,17 +2,24 @@
 
 return [
     'defaults' => [
-        'guard' => 'api',
+        'guard' => 'web',
         'passwords' => 'users',
     ],
 
+    /*
+    | API authentication uses the custom BearerTokenAuth middleware
+    | (alias `bearer`, backed by the `sessions` table), not a Laravel
+    | guard driver. The `api` guard below is only a fallback so that
+    | Auth::guard('api') / $request->user('api') never resolve an
+    | undefined driver.
+    */
     'guards' => [
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
         ],
         'api' => [
-            'driver' => 'bearer',
+            'driver' => 'session',
             'provider' => 'users',
         ],
     ],

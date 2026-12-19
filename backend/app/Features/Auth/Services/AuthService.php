@@ -2,27 +2,56 @@
 
 namespace App\Features\Auth\Services;
 
-use App\Models\User;
+use App\Mail\ResetPasswordMail;
+use App\Mail\VerifyEmailMail;
 use App\Models\Session;
-use Illuminate\Http\Request;
-use Illuminate\Support\Str;
-use Illuminate\Support\Facades\Hash;
+use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 class AuthService
 {
-    /**
-     * Login a user and create a session.
-     */
-    public function login(string $email, string $password, string $ip, string $userAgent): array
-    {
-        $user = User::where('email', $email)->first();
+    /** Email-verification tokens live for 24 hours. */
+    private const VERIFY_TOKEN_TTL_HOURS = 24;
 
-        if (!$user || !Hash::check($password, $user->password)) {
+    /** Password-reset tokens live for 60 minutes. */
+    private const RESET_TOKEN_TTL_MINUTES = 60;
+
+    /**
+     * Pre-computed bcrypt hash checked when the email is unknown, so
+     * login timing does not reveal whether an account exists.
+     */
+    private const DUMMY_HASH = '$2y$12$kFDx.920a2jnrXttIJmc5.5eu061zSm9YEcik4cT4FgRTpHXxHH5e';
+
+    /**
+     * Login a verified user and create a bearer session.
+     */
+    public function login(string $email, string $password, ?string $ip, ?string $userAgent): array
+    {
+        $user = User::where('email', $this->normalizeEmail($email))->first();
+
+        // Always run a bcrypt check (dummy hash for unknown emails) so
+        // response timing cannot enumerate registered addresses.
+        $passwordOk = Hash::check($password, $user?->password ?? self::DUMMY_HASH);
+
+        if (!$user || !$passwordOk) {
             return [
                 'success' => false,
                 'message' => 'Invalid email or password.',
                 'code' => 'INVALID_CREDENTIALS',
+            ];
+        }
+
+        if ($user->isDisabled()) {
+            return [
+                'success' => false,
+                'message' => 'This account has been disabled. Please contact the school office.',
+                'code' => 'ACCOUNT_DISABLED',
             ];
         }
 
@@ -44,23 +73,137 @@ class AuthService
     }
 
     /**
-     * Register a new user.
+     * Register a new (unverified) user and email a verification link.
+     * No token is issued until the email address is verified.
      */
     public function register(array $data): array
     {
+        // Defence in depth: no reset/verify token issued to a
+        // previous account with this address may survive onto the
+        // new account (delete/disable already invalidate them).
+        User::invalidateAuthTokensForEmail($this->normalizeEmail($data['email']));
+
         $user = User::create([
             'name' => $data['name'],
-            'email' => $data['email'],
+            'email' => $this->normalizeEmail($data['email']),
             'password' => $data['password'],
             'role' => $data['role'] ?? 'parent',
+            'email_verified_at' => null,
         ]);
 
-        // TODO: Send email verification
+        $this->sendVerificationEmail($user);
 
         return [
             'success' => true,
-            'message' => 'Registration successful. Please verify your email.',
-            'user' => $user,
+            'message' => 'Registration successful. Please check your email to verify your account.',
+        ];
+    }
+
+    /**
+     * Verify an email address from the emailed token. Single-use.
+     */
+    public function verifyEmail(string $email, string $token): array
+    {
+        $email = $this->normalizeEmail($email);
+        $user = User::where('email', $email)->first();
+        if ($user?->isDisabled()) {
+            $user->invalidateAuthTokens();
+        }
+
+        if (!$user || $user->isDisabled()
+            || !$this->consumeToken('email_verification_tokens', $email, $token)) {
+            return [
+                'success' => false,
+                'message' => 'This verification link is invalid or has expired. Please request a new one.',
+                'code' => 'INVALID_TOKEN',
+            ];
+        }
+
+        if (!$user->email_verified_at) {
+            $user->forceFill(['email_verified_at' => now()])->save();
+        }
+
+        return [
+            'success' => true,
+            'message' => 'Email verified successfully. You can now log in.',
+        ];
+    }
+
+    /**
+     * Resend the verification email. Always reports success so the
+     * endpoint cannot be used to enumerate registered addresses.
+     */
+    public function resendVerification(string $email): array
+    {
+        $user = User::where('email', $this->normalizeEmail($email))->first();
+
+        if ($user && !$user->isDisabled() && !$user->email_verified_at) {
+            $this->sendVerificationEmail($user);
+        }
+
+        return [
+            'success' => true,
+            'message' => 'If that email address is registered and not yet verified, a verification link has been sent.',
+        ];
+    }
+
+    /**
+     * Request a password reset. Always reports success so the endpoint
+     * cannot be used to enumerate registered addresses.
+     */
+    public function requestPasswordReset(string $email): array
+    {
+        $user = User::where('email', $this->normalizeEmail($email))->first();
+
+        // Disabled accounts get no new reset link (generic response
+        // either way): credentials must not change while disabled.
+        if ($user && !$user->isDisabled()) {
+            $token = $this->issueToken(
+                'password_reset_tokens',
+                $user->email,
+                now()->addMinutes(self::RESET_TOKEN_TTL_MINUTES)
+            );
+
+            $url = $this->frontendUrl('/reset-password', $user->email, $token);
+
+            $this->sendMail($user, new ResetPasswordMail($user->name, $url), 'password reset');
+        }
+
+        return [
+            'success' => true,
+            'message' => 'If the email exists, a reset link has been sent.',
+        ];
+    }
+
+    /**
+     * Complete a password reset from the emailed token. Single-use, and
+     * every existing bearer session for the user is revoked.
+     */
+    public function resetPassword(string $email, string $token, string $password): array
+    {
+        $email = $this->normalizeEmail($email);
+        $user = User::where('email', $email)->first();
+        if ($user?->isDisabled()) {
+            $user->invalidateAuthTokens();
+        }
+
+        if (!$user || $user->isDisabled()
+            || !$this->consumeToken('password_reset_tokens', $email, $token)) {
+            return [
+                'success' => false,
+                'message' => 'This password reset link is invalid or has expired. Please request a new one.',
+                'code' => 'INVALID_TOKEN',
+            ];
+        }
+
+        $user->forceFill(['password' => Hash::make($password)])->save();
+
+        // Revoke all sessions: anyone holding an old token is signed out.
+        Session::where('user_id', $user->id)->delete();
+
+        return [
+            'success' => true,
+            'message' => 'Password reset successfully. Please log in with your new password.',
         ];
     }
 
@@ -72,13 +215,13 @@ class AuthService
         $token = $this->extractToken($request);
 
         if ($token) {
-            $tokenHash = hash('sha256', $token);
-            Session::where('token_hash', $tokenHash)->delete();
+            Session::where('token_hash', hash('sha256', $token))->delete();
         }
     }
 
     /**
-     * Refresh the session (extend expiration).
+     * Refresh the session (extend expiration). The bearer middleware has
+     * already enforced idle/absolute timeouts before this runs.
      */
     public function refresh(Request $request): array
     {
@@ -92,8 +235,7 @@ class AuthService
             ];
         }
 
-        $tokenHash = hash('sha256', $token);
-        $session = Session::where('token_hash', $tokenHash)->first();
+        $session = Session::where('token_hash', hash('sha256', $token))->first();
 
         if (!$session) {
             return [
@@ -115,40 +257,108 @@ class AuthService
         ];
     }
 
-    /**
-     * Request password reset.
-     */
-    public function requestPasswordReset(string $email): array
+    private function sendVerificationEmail(User $user): void
     {
-        $user = User::where('email', $email)->first();
+        $token = $this->issueToken(
+            'email_verification_tokens',
+            $user->email,
+            now()->addHours(self::VERIFY_TOKEN_TTL_HOURS)
+        );
 
-        if (!$user) {
-            // Don't reveal if email exists
-            return [
-                'success' => true,
-                'message' => 'If the email exists, a reset link has been sent.',
-            ];
-        }
+        $url = $this->frontendUrl('/verify-email', $user->email, $token);
 
-        // TODO: Generate reset token and send email
-
-        return [
-            'success' => true,
-            'message' => 'If the email exists, a reset link has been sent.',
-        ];
+        $this->sendMail($user, new VerifyEmailMail($user->name, $url), 'email verification');
     }
 
     /**
-     * Create a new session for a user.
+     * Mail failures are logged, not surfaced: registration/resend/forgot
+     * must not half-fail or leak whether an address exists. The user can
+     * always request a fresh link via the resend/forgot endpoints.
      */
-    private function createSession(User $user, string $ip, string $userAgent): string
+    private function sendMail(User $user, object $mailable, string $purpose): void
+    {
+        try {
+            Mail::to($user->email)->send($mailable);
+        } catch (\Throwable $e) {
+            Log::error("Failed to send {$purpose} email", [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Issue a plain token, storing only its SHA-256 hash. One row per
+     * email, so a newly issued token invalidates any previous one.
+     */
+    private function issueToken(string $table, string $email, Carbon $expiresAt): string
     {
         $token = Str::random(64);
-        $tokenHash = hash('sha256', $token);
+
+        DB::table($table)->updateOrInsert(
+            ['email' => $email],
+            [
+                'token' => hash('sha256', $token),
+                'expires_at' => $expiresAt,
+                'created_at' => now(),
+            ]
+        );
+
+        return $token;
+    }
+
+    /**
+     * Validate and consume a token: correct hash, unexpired, deleted on
+     * use (and deleted when found expired).
+     */
+    private function consumeToken(string $table, string $email, string $token): bool
+    {
+        $record = DB::table($table)->where('email', $email)->first();
+
+        if (!$record) {
+            return false;
+        }
+
+        if (!$record->expires_at || Carbon::parse($record->expires_at)->isPast()) {
+            DB::table($table)->where('email', $email)->delete();
+
+            return false;
+        }
+
+        if (!hash_equals($record->token, hash('sha256', $token))) {
+            return false;
+        }
+
+        DB::table($table)->where('email', $email)->delete();
+
+        return true;
+    }
+
+    private function frontendUrl(string $path, string $email, string $token): string
+    {
+        $base = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
+
+        return $base . $path . '?' . http_build_query([
+            'email' => $email,
+            'token' => $token,
+        ]);
+    }
+
+    private function normalizeEmail(string $email): string
+    {
+        return strtolower(trim($email));
+    }
+
+    /**
+     * Create a new bearer session for a user.
+     */
+    private function createSession(User $user, ?string $ip, ?string $userAgent): string
+    {
+        $token = Str::random(64);
 
         Session::create([
             'user_id' => $user->id,
-            'token_hash' => $tokenHash,
+            'token_hash' => hash('sha256', $token),
             'ip_address' => $ip,
             'user_agent' => $userAgent,
             'last_activity_at' => now(),
@@ -158,9 +368,6 @@ class AuthService
         return $token;
     }
 
-    /**
-     * Extract Bearer token from request.
-     */
     private function extractToken(Request $request): ?string
     {
         $header = $request->header('Authorization', '');

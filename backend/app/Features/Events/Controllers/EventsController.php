@@ -27,6 +27,24 @@ class EventsController extends Controller
     }
 
     /**
+     * Featured events: the next upcoming public events.
+     * (The events table has no is_featured flag.)
+     */
+    public function featured(): JsonResponse
+    {
+        $events = Event::where('is_public', true)
+            ->where('event_date', '>=', now())
+            ->orderBy('event_date', 'asc')
+            ->limit(6)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $events,
+        ]);
+    }
+
+    /**
      * Get a single public event by ID.
      */
     public function show(int $id): JsonResponse

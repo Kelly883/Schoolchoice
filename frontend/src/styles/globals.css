@@ -45,7 +45,7 @@
     --color-neutral-200: 228 224 215;
     --color-neutral-300: 204 198 185;
     --color-neutral-400: 166 158 145;
-    --color-neutral-500: 119 112 103;
+    --color-neutral-500: 105 99 91; /* darkened for >=4.5:1 small-text contrast on light surfaces */
     --color-neutral-600: 94 88 80;
     --color-neutral-700: 76 71 65;
     --color-neutral-800: 57 53 47;

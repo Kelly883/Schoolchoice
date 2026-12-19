@@ -1,5 +1,12 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Features\Students\Controllers\StudentController;
 
-// TODO: Define routes for Students
+Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])->group(function () {
+    Route::get('students', [StudentController::class, 'index']);
+    Route::post('students', [StudentController::class, 'store']);
+    Route::get('students/{id}', [StudentController::class, 'show'])->whereNumber('id');
+    Route::put('students/{id}', [StudentController::class, 'update'])->whereNumber('id');
+    Route::delete('students/{id}', [StudentController::class, 'destroy'])->whereNumber('id');
+});

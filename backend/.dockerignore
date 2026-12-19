@@ -1,0 +1,33 @@
+# Never bake secrets or local state into the image.
+.env
+.env.*
+!.env.example
+*.key
+
+# Dependencies are installed in the vendor stage.
+vendor
+node_modules
+
+# Local runtime state (volumes provide this in production).
+storage/logs/*
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/app/private/*
+storage/app/public/*
+bootstrap/cache/*
+public/storage
+public/hot
+database/*.sqlite
+database/*.sqlite-*
+
+# Dev/test material not needed in the production image.
+tests
+phpunit.xml
+.phpunit.result.cache
+.git
+.github
+.idea
+.vscode
+*.log
+README.md

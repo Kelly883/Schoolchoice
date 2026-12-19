@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
+
+/**
+ * Deep health for GET /api/v1/health and GET /up (both routes point
+ * here so they can never disagree: /up previously was Laravel's bare
+ * liveness view and returned 200 through DB/Redis outages).
+ *
+ * Checks: database, Redis (when any subsystem is configured to use
+ * it), the rate-limiter store, and storage writability. ANY failed
+ * check is `degraded` with HTTP 503, so load balancers / platform
+ * health checks stop routing to / restart a node whose
+ * queue/cache/session/limiter store or disk is dead. Nothing here
+ * may throw a 500.
+ *
+ * The limiter store is probed explicitly (round-trip write/read/
+ * delete on the exact store RateLimiter uses): it can be broken
+ * while every other check passes — e.g. CACHE_LIMITER_STORE=database
+ * with the cache table missing, or a mistyped store name — in which
+ * case auth/public routes 500 in throttle middleware while a
+ * DB/Redis/storage-only health check still reported 200.
+ *
+ * Deliberately NO `throttle:*` middleware on either route: the
+ * limiter store is Redis in production (or the database with
+ * CACHE_LIMITER_STORE=database), so throttle middleware 500s before
+ * this controller runs precisely when Redis/DB is down — the moment
+ * health must answer 503. Instead a fail-open in-controller limiter
+ * caps abuse when the limiter store works; when it does not, the
+ * limiter probe below reports the outage as 503 degraded.
+ */
+class HealthController extends Controller
+{
+    public function __invoke(Request $request): JsonResponse
+    {
+        try {
+            $key = 'health:' . $request->ip();
+            $tooMany = $this->withSavepoint(
+                fn () => RateLimiter::tooManyAttempts($key, 60),
+            );
+            if ($tooMany) {
+                return response()->json([
+                    'success' => false,
+                    'status' => 'degraded',
+                    'message' => 'Too many health checks.',
+                    'code' => 'TOO_MANY_REQUESTS',
+                ], 429);
+            }
+            $this->withSavepoint(fn () => RateLimiter::hit($key, 60));
+        } catch (\Throwable) {
+            // Limiter store unavailable: fail open here; the probe
+            // below reports it as a failed check (503), it is no
+            // longer silently swallowed into a healthy 200.
+        }
+
+        try {
+            DB::select('select 1');
+            $database = 'ok';
+        } catch (\Throwable) {
+            $database = 'unavailable';
+        }
+
+        $redisConfigured = config('cache.default') === 'redis'
+            || config('queue.default') === 'redis'
+            || config('session.driver') === 'redis'
+            || config('cache.limiter') === 'redis';
+        if (!$redisConfigured) {
+            $redis = 'not_configured';
+        } else {
+            try {
+                $pong = Redis::connection()->ping();
+                $redis = ($pong === true || strtoupper((string) $pong) === 'PONG' || (is_object($pong) && strtoupper((string) $pong) === 'PONG'))
+                    ? 'ok'
+                    : 'unavailable';
+            } catch (\Throwable) {
+                $redis = 'unavailable';
+            }
+        }
+
+        $limiter = $this->probeLimiterStore();
+
+        // Writable-directory check that tolerates a not-yet-created leaf
+        // (e.g. storage/app/private before the first upload / entrypoint
+        // mkdir) when its nearest existing ancestor is a writable
+        // directory, but fails when a path component exists as a
+        // non-directory or the ancestor is not writable.
+        $writableDir = function (?string $path): bool {
+            if (!is_string($path) || $path === '') {
+                return false;
+            }
+            $candidate = $path;
+            while (!file_exists($candidate)) {
+                $parent = dirname($candidate);
+                if ($parent === $candidate) {
+                    return false;
+                }
+                $candidate = $parent;
+            }
+
+            return is_dir($candidate) && is_writable($candidate);
+        };
+
+        $privateRoot = config('filesystems.disks.private.driver') === 'local'
+            ? config('filesystems.disks.private.root')
+            : null;
+        $storage = $writableDir(storage_path())
+            && $writableDir(storage_path('framework'))
+            && $writableDir(storage_path('logs'))
+            && ($privateRoot === null || $writableDir($privateRoot))
+            ? 'ok'
+            : 'unavailable';
+
+        $healthy = $database === 'ok'
+            && $redis !== 'unavailable'
+            && $limiter === 'ok'
+            && $storage === 'ok';
+
+        return response()->json([
+            'success' => $healthy,
+            'status' => $healthy ? 'ok' : 'degraded',
+            'database' => $database,
+            'checks' => [
+                'database' => $database,
+                'redis' => $redis,
+                'limiter' => $limiter,
+                'storage' => $storage,
+            ],
+            'version' => '1.0.0',
+            'timestamp' => now()->toIso8601String(),
+        ], $healthy ? 200 : 503);
+    }
+
+    /**
+     * Round-trip the exact cache store the rate limiter uses
+     * (config cache.limiter, falling back to the default store —
+     * the same resolution Illuminate\Cache\RateLimiter performs).
+     * A store that cannot write/read back is 'unavailable': every
+     * throttled route would 500, so the node is not healthy.
+     *
+     * In production an array/null limiter store is also
+     * 'unavailable': limits would not be shared or even persist
+     * across php-fpm requests, i.e. throttling silently does not
+     * exist. Outside production (tests/local single process) it is
+     * a legitimate store and is probed normally.
+     */
+    private function probeLimiterStore(): string
+    {
+        $storeName = config('cache.limiter') ?: config('cache.default');
+        $driver = is_string($storeName)
+            ? config("cache.stores.{$storeName}.driver")
+            : null;
+
+        if (app()->environment('production')
+            && in_array($driver, ['array', 'null'], true)) {
+            return 'unavailable';
+        }
+
+        try {
+            $store = Cache::store($storeName);
+            $probeKey = 'health:limiter-probe:' . Str::random(16);
+            $roundTripped = $this->withSavepoint(function () use ($store, $probeKey) {
+                $store->put($probeKey, 'ok', 10);
+                $ok = $store->get($probeKey) === 'ok';
+                $store->forget($probeKey);
+
+                return $ok;
+            });
+
+            return $roundTripped ? 'ok' : 'unavailable';
+        } catch (\Throwable) {
+            return 'unavailable';
+        }
+    }
+
+    /**
+     * Run a probe inside a savepoint when a transaction is already
+     * open: on PostgreSQL a failed query (e.g. probing a missing
+     * cache table) otherwise aborts the whole transaction and every
+     * later check reports unavailable. The savepoint rollback
+     * restores the transaction; probe writes never persist.
+     */
+    private function withSavepoint(callable $probe): mixed
+    {
+        if (DB::transactionLevel() === 0) {
+            return $probe();
+        }
+        DB::beginTransaction();
+        try {
+            $result = $probe();
+            DB::rollBack();
+
+            return $result;
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
+    }
+}

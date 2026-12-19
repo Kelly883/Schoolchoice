@@ -1,0 +1,312 @@
+# Schoolchoice Render Blueprint.
+#
+# Apply via Render Dashboard -> New -> Blueprint, pointing at this repo.
+# Values marked sync:false are prompted for at apply time and stored as
+# secrets in Render; they are never committed. Placeholder onrender.com
+# URLs below assume the service names are available; if Render assigns
+# different hostnames (or you add custom domains), update APP_URL,
+# FRONTEND_URL, NEXT_PUBLIC_API_URL, NEXT_PUBLIC_APP_URL, API_BASE_URL
+# and API_URL to match, then redeploy the frontend (NEXT_PUBLIC_* and
+# API_BASE_URL are baked in at image build time; API_URL is runtime).
+#
+# Region frankfurt is Render's closest region to Nigeria. Plans are
+# starting points: starter web/worker, basic-256mb Postgres.
+# See DEPLOYMENT.md for the full runbook and known Render limits
+# (single-instance disk, worker cannot share the disk).
+#
+# Secret minimisation: env groups are split so each service only gets
+# the secrets it needs --
+#   schoolchoice-backend-shared : core config (web+worker+scheduler)
+#   schoolchoice-mail-payments  : MAIL_* + gateway keys (web+worker;
+#                                 worker sends queued mail and runs
+#                                 payment/refund jobs)
+#   schoolchoice-web-admin      : ADMIN_* seed (web only; remove
+#                                 ADMIN_PASSWORD after first seed)
+# The scheduler gets neither mail/payment nor admin secrets.
+#
+# Backups: there is deliberately NO cron service in this Blueprint.
+# A Render cron job is a separate service: it cannot attach the
+# backend's persistent disk (disks attach to one service), so it could
+# not back up storage/app/private, and it has no durable destination
+# for a dump. A cron that dumps to its own ephemeral filesystem would
+# be theatre. Instead: enable Render Postgres backups/PITR for the
+# database, copy the disk out periodically (DEPLOYMENT.md section 9,
+# exact commands), and/or run scripts/backup.sh from an external host
+# cron against a self-hosted/compose deployment. Revisit if storage
+# moves to object storage (then a cron + bucket destination works).
+#
+# NOTE: written against the documented Blueprint schema but not yet
+# validated by an actual Render apply; verify on first sync.
+
+envVarGroups:
+  - name: schoolchoice-backend-shared
+    envVars:
+      - key: APP_NAME
+        value: School Digital Platform
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      # Generate locally: php artisan key:generate --show
+      - key: APP_KEY
+        sync: false
+      - key: APP_URL
+        value: https://schoolchoice-backend.onrender.com
+      # Exact frontend origin: CORS allowlist, email links, payment
+      # callback. No trailing slash.
+      - key: FRONTEND_URL
+        value: https://schoolchoice-frontend.onrender.com
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: warning
+      - key: DB_CONNECTION
+        value: pgsql
+      # DATABASE_URL and REDIS_URL are wired per-service below.
+      - key: CACHE_STORE
+        value: redis
+      # Rate-limiter store: database (shared, non-Redis) so
+      # auth/public limiters keep working during a Redis outage
+      # instead of 500ing; the cache table is migrated. Health is
+      # exempt from throttle middleware (fail-open in-closure
+      # limiter) and returns 503 degraded when Redis is down.
+      - key: CACHE_LIMITER_STORE
+        value: database
+      - key: QUEUE_CONNECTION
+        value: redis
+      # Must exceed worker --timeout=180 (job $timeout max 170);
+      # see backend/config/queue.php. Keep in sync with compose.
+      - key: REDIS_QUEUE_RETRY_AFTER
+        value: "240"
+      - key: DB_QUEUE_RETRY_AFTER
+        value: "240"
+      - key: SESSION_DRIVER
+        value: redis
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: SESSION_IDLE_TIMEOUT_MINUTES
+        value: "30"
+      - key: SESSION_ABSOLUTE_TIMEOUT_MINUTES
+        value: "480"
+      # TRUSTED_PROXIES="*" is deliberate HERE and only here: a Render
+      # web service is reachable exclusively through Render's edge
+      # proxy (there is no direct-to-container route a client can use),
+      # and Render does not publish fixed load-balancer IPs to pin.
+      # Trusting X-Forwarded-For/Proto from that proxy is what makes
+      # client IPs (rate limiting), isSecure() and URL generation
+      # correct. Residual risk: if the backend is ever ALSO exposed
+      # through another route that does not strip client-supplied
+      # X-Forwarded-* headers, clients could spoof their IP/proto.
+      # Alternative if that changes: set TRUSTED_PROXIES to the exact
+      # proxy CIDRs, or put a header-stripping proxy in front and pin
+      # its range. Do not copy "*" to compose/self-hosted (see
+      # docker-compose.yml narrow default; backend code default when
+      # unset is deny-all).
+      - key: TRUSTED_PROXIES
+        value: "*"
+      # Migrations run in the backend pre-deploy command, not the
+      # entrypoint, so worker/scheduler never race them. The
+      # entrypoint also ignores RUN_MIGRATIONS for non-web commands.
+      - key: RUN_MIGRATIONS
+        value: "false"
+      - key: FILESYSTEM_DISK
+        value: local
+
+  - name: schoolchoice-mail-payments
+    envVars:
+      # Mail: real SMTP provider; verification/reset mail must deliver.
+      # The worker needs these because mail is queued.
+      - key: MAIL_MAILER
+        value: smtp
+      - key: MAIL_HOST
+        sync: false
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_ENCRYPTION
+        value: tls
+      - key: MAIL_FROM_ADDRESS
+        sync: false
+      - key: MAIL_FROM_NAME
+        value: School Digital Platform
+      # Payments: sandbox keys first, live keys only after webhook
+      # verification (DEPLOYMENT.md). The worker needs the gateway
+      # keys for queued payment/refund jobs.
+      - key: PAYSTACK_PUBLIC_KEY
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_PAYMENT_URL
+        value: https://api.paystack.co
+      - key: FLUTTERWAVE_PUBLIC_KEY
+        sync: false
+      - key: FLUTTERWAVE_SECRET_KEY
+        sync: false
+      - key: FLUTTERWAVE_WEBHOOK_SECRET_HASH
+        sync: false
+      - key: FLUTTERWAVE_PAYMENT_URL
+        value: https://api.flutterwave.com/v3
+      # Refund issuance gate: OFF until the DEPLOYMENT.md §7
+      # enablement checklist (re-probe + sandbox refund run) passes.
+      - key: REFUNDS_ENABLED
+        value: "false"
+
+  - name: schoolchoice-web-admin
+    envVars:
+      # Super admin seed (web only, first deploy; remove/rotate
+      # ADMIN_PASSWORD after first login).
+      - key: ADMIN_NAME
+        value: Super Admin
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+
+services:
+  # --- Backend API (nginx + php-fpm in one Docker image) -------------------
+  - type: web
+    name: schoolchoice-backend
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/v1/health
+    # Paid-plan feature. If unavailable on your plan, remove this and
+    # set RUN_MIGRATIONS=true on this service only (single instance).
+    preDeployCommand: php artisan migrate --force
+    # The persistent disk pins this service to one instance. Scaling
+    # beyond one requires shared object storage (DEPLOYMENT.md).
+    numInstances: 1
+    disk:
+      name: backend-storage
+      mountPath: /var/www/html/storage/app
+      sizeGB: 10
+    envVars:
+      - fromGroup: schoolchoice-backend-shared
+      - fromGroup: schoolchoice-mail-payments
+      - fromGroup: schoolchoice-web-admin
+      - key: DATABASE_URL
+        fromDatabase:
+          name: schoolchoice-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: schoolchoice-redis
+          type: keyvalue
+          property: connectionString
+
+  # --- Queue worker (same image, command override) -------------------------
+  # NOTE: Render disks attach to one service only, so the worker does
+  # NOT see backend storage/app. Jobs must not depend on local files
+  # (private documents) until storage moves to S3-compatible object
+  # storage; queued mail / DB-only jobs are fine.
+  # Mail is queued: --queue=default must match the queue names the
+  # backend dispatches to (see DEPLOYMENT.md queue section).
+  - type: worker
+    name: schoolchoice-worker
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: php artisan queue:work redis --queue=default --tries=3 --timeout=180 --sleep=3 --max-time=3600
+    numInstances: 1
+    envVars:
+      - fromGroup: schoolchoice-backend-shared
+      - fromGroup: schoolchoice-mail-payments
+      # No schoolchoice-web-admin: worker never seeds the super admin.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: schoolchoice-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: schoolchoice-redis
+          type: keyvalue
+          property: connectionString
+
+  # --- Scheduler (same image, exactly one instance) ------------------------
+  # Dispatches scheduled work only; executes nothing that needs
+  # mail/payment/admin secrets, so it gets none of them. The stale
+  # payment/refund sweeps are queued jobs (app/Jobs/RefreshStale*Job)
+  # executed by the worker, which holds the gateway secrets.
+  - type: worker
+    name: schoolchoice-scheduler
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: php artisan schedule:work
+    numInstances: 1
+    envVars:
+      - fromGroup: schoolchoice-backend-shared
+      - key: DATABASE_URL
+        fromDatabase:
+          name: schoolchoice-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: schoolchoice-redis
+          type: keyvalue
+          property: connectionString
+
+  # --- Frontend (Next.js standalone SSR) -----------------------------------
+  # NEXT_PUBLIC_* / API_BASE_URL must reach the Docker build as build
+  # args (declared as ARG in frontend/Dockerfile). Verify on first
+  # deploy that the built bundle contains the real API URL, not the
+  # localhost default (DEPLOYMENT.md smoke checklist).
+  # API_URL is different: src/lib/public-site.ts reads it at RUNTIME
+  # for server-side SSR fetches, so it is a plain env var here (public
+  # backend URL; Render private networking for this is unverified).
+  # NEXT_PUBLIC_SCHOOL_NAME is both build arg and runtime env; keep
+  # the single value below in sync with the school's real name.
+  - type: web
+    name: schoolchoice-frontend
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    branch: main
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    healthCheckPath: /
+    envVars:
+      - key: NEXT_PUBLIC_API_URL
+        value: https://schoolchoice-backend.onrender.com/api/v1
+      - key: NEXT_PUBLIC_APP_URL
+        value: https://schoolchoice-frontend.onrender.com
+      - key: NEXT_PUBLIC_SCHOOL_NAME
+        sync: false
+      - key: API_BASE_URL
+        value: https://schoolchoice-backend.onrender.com/api/v1
+      - key: API_URL
+        value: https://schoolchoice-backend.onrender.com/api/v1
+      - key: HOSTNAME
+        value: 0.0.0.0
+
+  # --- Redis (cache + queue + sessions + rate limiting) --------------------
+  - type: keyvalue
+    name: schoolchoice-redis
+    region: frankfurt
+    plan: starter
+    # Only reachable from other Render services in this account/region.
+    ipAllowList: []
+    # Queue jobs / rate-limit counters must never be evicted.
+    maxmemoryPolicy: noeviction
+
+databases:
+  - name: schoolchoice-db
+    databaseName: school_platform
+    user: school_platform
+    region: frankfurt
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+    # Internal-only access from the services above.
+    ipAllowList: []

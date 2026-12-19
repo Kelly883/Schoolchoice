@@ -1,19 +1,75 @@
-import { PublicLayout } from '@/components/layout';
+import Link from 'next/link';
+import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Alert } from '@/components/ui/Alert';
+import { getPublicGallery, pageMetadata } from '@/lib/public-site';
 
-export default function GalleryPage() {
+export const metadata = pageMetadata({
+  title: 'Gallery',
+  description: 'Photos from school life — classrooms, events, sports and celebrations.',
+  path: '/gallery',
+});
+
+export default async function GalleryPage() {
+  const gallery = await getPublicGallery();
+
   return (
     <PublicLayout>
-      <div className="container-narrow section">
+      <div className="container-wide section">
         <PageHeader
           title="Gallery"
-          subtitle="Photos and videos of our school, events, and activities."
+          subtitle="Moments from school life — classrooms, events, sports and celebrations."
         />
-        <div className="card card-padded">
-          <p className="text-neutral-600">
-            Photo and video gallery will be available here.
-          </p>
-        </div>
+
+        {!gallery.ok ? (
+          <Alert variant="warning" title="Gallery is temporarily unavailable">
+            We could not load gallery photos just now. Please check back
+            shortly.
+          </Alert>
+        ) : gallery.data.length === 0 ? (
+          <EmptyState
+            headingLevel={2}
+            title="No photos published yet"
+            description="Photos from school events and activities will appear here once the school publishes them. Book a tour to see the campus in person."
+            action={
+              <Link href="/school-tour" className="btn-primary btn-sm">
+                Book a School Tour
+              </Link>
+            }
+          />
+        ) : (
+          <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {gallery.data.map((item) => (
+              <li key={item.id}>
+                <figure className="card overflow-hidden h-full">
+                  {/* CMS-uploaded image on the school API host; next/image
+                      remote patterns are deploy-configured, so use <img>. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={item.image_url}
+                    alt={item.caption || item.title}
+                    className="w-full h-64 object-cover"
+                    loading="lazy"
+                  />
+                  <figcaption className="card-padded">
+                    <h2 className="text-lg font-semibold text-neutral-900">
+                      {item.title}
+                    </h2>
+                    {item.caption && item.caption !== item.title && (
+                      <p className="text-neutral-600 mt-1">{item.caption}</p>
+                    )}
+                    {item.category && (
+                      <p className="text-xs font-semibold uppercase tracking-wide text-primary-600 mt-2">
+                        {item.category}
+                      </p>
+                    )}
+                  </figcaption>
+                </figure>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </PublicLayout>
   );

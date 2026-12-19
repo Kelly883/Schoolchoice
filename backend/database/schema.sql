@@ -1,3 +1,8 @@
+-- NOTE: legacy reference only. The authoritative schema is the Laravel
+-- migrations in database/migrations/ (PostgreSQL + SQLite). This file is
+-- not kept in sync (it predates contact_messages and the auth token
+-- tables) - do not use it to provision a database.
+--
 -- School Digital Platform - SQLite Schema
 -- Run with: sqlite3 database/database.sqlite < database/schema.sql
 
@@ -419,9 +424,7 @@ INSERT OR IGNORE INTO roles (name, description) VALUES
     ('parent', 'Parent/guardian'),
     ('student', 'Student');
 
--- Insert default super admin user (password: password123)
-INSERT OR IGNORE INTO users (name, email, password, role, email_verified_at, created_at, updated_at) VALUES
-    ('Super Admin', 'admin@schoolname.edu', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'super_admin', datetime('now'), datetime('now'), datetime('now'));
+-- No default super admin: create one via DatabaseSeeder with ADMIN_EMAIL/ADMIN_PASSWORD set.
 
 -- Insert default academic session
 INSERT OR IGNORE INTO academic_sessions (name, start_date, end_date, is_current, created_at, updated_at) VALUES

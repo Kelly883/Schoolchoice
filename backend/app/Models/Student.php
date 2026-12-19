@@ -53,6 +53,16 @@ class Student extends Model
         return $this->belongsTo(ParentModel::class, 'parent_id');
     }
 
+    public function academicSession()
+    {
+        return $this->belongsTo(AcademicSession::class);
+    }
+
+    public function invoices()
+    {
+        return $this->hasMany(Invoice::class);
+    }
+
     /**
      * Get the student's attendance records.
      */

@@ -67,9 +67,6 @@ class BearerTokenAuth
             ], 401);
         }
 
-        // Update last activity
-        $session->update(['last_activity_at' => now()]);
-
         // Attach user to request
         $user = User::find($session->user_id);
         if (!$user) {
@@ -79,6 +76,23 @@ class BearerTokenAuth
                 'message' => 'User not found.',
                 'code' => 'UNAUTHENTICATED',
             ], 401);
+        }
+
+        // Disabled accounts lose access immediately, even with a
+        // previously issued token (sessions are also revoked on disable).
+        if ($user->isDisabled()) {
+            $session->delete();
+            return response()->json([
+                'success' => false,
+                'message' => 'This account has been disabled.',
+                'code' => 'ACCOUNT_DISABLED',
+            ], 403);
+        }
+
+        // Update last activity at most once a minute: writing on every
+        // request is pure DB churn (idle timeout granularity is minutes).
+        if ($lastActivity->diffInSeconds(now()) > 60) {
+            $session->update(['last_activity_at' => now()]);
         }
 
         $request->setUserResolver(function () use ($user) {

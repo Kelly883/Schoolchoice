@@ -1,4 +1,5 @@
 export { HeroSection } from './HeroSection';
-export { StatsSection } from './StatsSection';
+export { HighlightsSection } from './HighlightsSection';
 export { ProgramsSection } from './ProgramsSection';
+export { LatestSection } from './LatestSection';
 export { CTASection } from './CTASection';

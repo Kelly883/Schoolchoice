@@ -2,6 +2,7 @@
 
 namespace App\Features\Admissions\Controllers;
 
+use App\Features\Documents\Services\PrivateDocumentStorage;
 use App\Http\Controllers\Controller;
 use App\Models\Application;
 use App\Models\ApplicationDocument;
@@ -74,9 +75,14 @@ class ApplicationController extends Controller
             'desired_class_id' => 'nullable|integer|exists:classes,id',
         ]);
 
+        do {
+            $applicationNumber = 'APP-' . strtoupper(Str::random(8));
+        } while (Application::where('application_number', $applicationNumber)->exists());
+
         $application = Application::create([
             ...$validated,
-            'application_number' => 'APP-' . strtoupper(Str::random(8)),
+            'applicant_email' => strtolower(trim($validated['applicant_email'])),
+            'application_number' => $applicationNumber,
             'status' => 'pending',
             'submitted_at' => now(),
         ]);
@@ -112,6 +118,10 @@ class ApplicationController extends Controller
             'desired_class_id' => 'nullable|integer|exists:classes,id',
         ]);
 
+        if (isset($validated['applicant_email'])) {
+            $validated['applicant_email'] = strtolower(trim($validated['applicant_email']));
+        }
+
         $application->update($validated);
 
         return response()->json([
@@ -137,19 +147,24 @@ class ApplicationController extends Controller
 
         $validated = $request->validate([
             'document_type' => 'required|string|max:50',
-            'file' => 'required|file|max:10240|mimes:pdf,jpg,jpeg,png,doc,docx',
+            'file' => PrivateDocumentStorage::fileRules(),
         ]);
 
-        $file = $request->file('file');
-        $path = $file->store('documents/applications', 'public');
+        // Children's documents go to the private disk under a random
+        // stored name; they are served only through the authenticated
+        // download endpoints in the Documents feature. file_path is
+        // hidden on the model, so it never appears in this response.
+        $stored = app(PrivateDocumentStorage::class)
+            ->store($request->file('file'), 'documents/applications');
 
         $document = ApplicationDocument::create([
             'application_id' => $application->id,
             'document_type' => $validated['document_type'],
-            'file_path' => $path,
-            'file_name' => $file->getClientOriginalName(),
-            'file_size' => $file->getSize(),
-            'mime_type' => $file->getMimeType(),
+            'file_path' => $stored['file_path'],
+            'file_name' => $stored['file_name'],
+            'file_size' => $stored['file_size'],
+            'mime_type' => $stored['mime_type'],
+            'uploaded_by' => $request->user()?->id,
             'uploaded_at' => now(),
             'verification_status' => 'pending',
         ]);
@@ -215,15 +230,19 @@ class ApplicationController extends Controller
     }
 
     /**
-     * Track an application by number (public).
+     * Track an application (public). Both the application number AND the
+     * applicant email used at submission must match, so an application
+     * number alone cannot be used to read someone else's status.
      */
     public function track(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'application_number' => 'required|string',
+            'applicant_email' => 'required|email',
         ]);
 
         $application = Application::where('application_number', $validated['application_number'])
+            ->whereRaw('LOWER(applicant_email) = ?', [strtolower(trim($validated['applicant_email']))])
             ->first();
 
         if (!$application) {

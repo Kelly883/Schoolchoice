@@ -20,7 +20,13 @@ class FeeStructure extends Model
     ];
 
     protected $casts = [
+        'amount' => 'decimal:2',
         'due_date' => 'date',
         'is_recurring' => 'boolean',
     ];
+
+    public function invoices()
+    {
+        return $this->hasMany(Invoice::class);
+    }
 }

@@ -1,6 +1,13 @@
-import { PublicLayout } from '@/components/layout';
-import { PageHeader } from '@/components/shared/PageHeader';
 import Link from 'next/link';
+import { PublicLayout } from '@/components/layout/PublicLayout';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { pageMetadata } from '@/lib/public-site';
+
+export const metadata = pageMetadata({
+  title: 'Admissions',
+  description: 'How to apply — application steps, requirements, fees and tracking your application.',
+  path: '/admissions',
+});
 
 export default function AdmissionsPage() {
   const steps = [
@@ -18,21 +25,21 @@ export default function AdmissionsPage() {
     },
     {
       number: 3,
-      title: 'Upload Documents',
-      description: 'Submit required documents: birth certificate, vaccination records, and recent photos.',
+      title: 'Submit Documents',
+      description: 'Provide the required documents: birth certificate, immunisation records, recent photos and previous school reports where applicable.',
       href: '/admissions/requirements',
     },
     {
       number: 4,
-      title: 'Pay Fees',
-      description: 'Pay the application fee and receive confirmation of your submission.',
-      href: '/admissions/fees',
+      title: 'Assessment & Offer',
+      description: 'Depending on the class, your child may be invited for a short assessment. Successful applicants receive an offer of a place.',
+      href: '/admissions/requirements',
     },
     {
       number: 5,
-      title: 'Interview & Decision',
-      description: 'Attend the interview if required. You\'ll receive a decision within 2 weeks.',
-      href: '/contact',
+      title: 'Accept & Pay Fees',
+      description: 'Accept the offer and pay the invoiced fees through the parent portal to complete enrolment.',
+      href: '/admissions/fees',
     },
   ];
 
@@ -50,11 +57,11 @@ export default function AdmissionsPage() {
       <div className="container-narrow section">
         <PageHeader
           title="Admissions"
-          subtitle="Begin your child's journey to excellence. Learn about our admission process and requirements."
+          subtitle="Begin your child's journey with us. Learn about our admission process and requirements."
         />
 
         <div className="mb-12">
-          <h3 className="text-2xl font-bold text-neutral-900 mb-6">Admission Process</h3>
+          <h2 className="text-2xl font-bold text-neutral-900 mb-6">Admission Process</h2>
           <div className="space-y-6">
             {steps.map((step) => (
               <div key={step.number} className="flex flex-col md:flex-row items-start gap-6 p-6 card card-padded">
@@ -62,7 +69,7 @@ export default function AdmissionsPage() {
                   {step.number}
                 </div>
                 <div>
-                  <h4 className="text-xl font-semibold text-neutral-900 mb-2">{step.title}</h4>
+                  <h3 className="text-xl font-semibold text-neutral-900 mb-2">{step.title}</h3>
                   <p className="text-neutral-600 mb-3">{step.description}</p>
                   <Link
                     href={step.href}
@@ -78,7 +85,7 @@ export default function AdmissionsPage() {
 
         <div className="grid md:grid-cols-2 gap-8">
           <section>
-            <h3 className="text-2xl font-bold text-neutral-900 mb-6">Admission Requirements</h3>
+            <h2 className="text-2xl font-bold text-neutral-900 mb-6">Admission Requirements</h2>
             <div className="card card-padded">
               <ul className="space-y-3">
                 {requirements.map((req) => (
@@ -92,22 +99,22 @@ export default function AdmissionsPage() {
           </section>
 
           <section>
-            <h3 className="text-2xl font-bold text-neutral-900 mb-6">Quick Links</h3>
+            <h2 className="text-2xl font-bold text-neutral-900 mb-6">Quick Links</h2>
             <div className="space-y-4">
               <Link href="/admissions/apply" className="card card-padded hover:shadow-lg transition-shadow">
-                <h4 className="text-lg font-semibold text-neutral-900 mb-2">Apply Now</h4>
+                <h3 className="text-lg font-semibold text-neutral-900 mb-2">Apply Now</h3>
                 <p className="text-neutral-600 text-sm">Start your application online</p>
               </Link>
               <Link href="/admissions/requirements" className="card card-padded hover:shadow-lg transition-shadow">
-                <h4 className="text-lg font-semibold text-neutral-900 mb-2">Requirements</h4>
+                <h3 className="text-lg font-semibold text-neutral-900 mb-2">Requirements</h3>
                 <p className="text-neutral-600 text-sm">View complete document checklist</p>
               </Link>
               <Link href="/admissions/fees" className="card card-padded hover:shadow-lg transition-shadow">
-                <h4 className="text-lg font-semibold text-neutral-900 mb-2">Fees</h4>
+                <h3 className="text-lg font-semibold text-neutral-900 mb-2">Fees</h3>
                 <p className="text-neutral-600 text-sm">Tuition and fee schedule</p>
               </Link>
               <Link href="/admissions/track" className="card card-padded hover:shadow-lg transition-shadow">
-                <h4 className="text-lg font-semibold text-neutral-900 mb-2">Track Application</h4>
+                <h3 className="text-lg font-semibold text-neutral-900 mb-2">Track Application</h3>
                 <p className="text-neutral-600 text-sm">Check your application status</p>
               </Link>
             </div>
@@ -115,26 +122,21 @@ export default function AdmissionsPage() {
         </div>
 
         <section className="mt-12">
-          <h3 className="text-2xl font-bold text-neutral-900 mb-6">Important Dates</h3>
+          <h2 className="text-2xl font-bold text-neutral-900 mb-6">When to Apply</h2>
           <div className="card card-padded">
-            <div className="grid md:grid-cols-2 gap-6">
-              <div>
-                <h4 className="text-lg font-semibold text-neutral-900 mb-3">Early Years Applications</h4>
-                <ul className="space-y-2 text-neutral-600">
-                  <li>September - Application opens</li>
-                  <li>October - First-round interviews</li>
-                  <li>November - Admission decisions</li>
-                </ul>
-              </div>
-              <div>
-                <h4 className="text-lg font-semibold text-neutral-900 mb-3">Primary & Secondary Applications</h4>
-                <ul className="space-y-2 text-neutral-600">
-                  <li>January - Application opens</li>
-                  <li>February - Second-round interviews</li>
-                  <li>March - Admission decisions</li>
-                </ul>
-              </div>
-            </div>
+            <p className="text-neutral-600 leading-relaxed mb-4">
+              Applications are accepted through the year, subject to places
+              in the class you are applying for. Applying early gives the
+              best chance of a place for the coming term or session.
+            </p>
+            <p className="text-neutral-600 leading-relaxed">
+              After you apply, keep your application number safe — you can{' '}
+              <Link href="/admissions/track" className="text-primary-600 hover:underline">
+                track your application
+              </Link>{' '}
+              at any time, and the admissions team will contact you about
+              documents, assessment and decisions.
+            </p>
           </div>
         </section>
       </div>

@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Hash;
 
 class RbacTest extends TestCase
 {
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function super_admin_can_access_admin_routes(): void
     {
         $user = $this->createUser('super_admin');
@@ -20,7 +20,7 @@ class RbacTest extends TestCase
         $response->assertOk();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function school_admin_can_access_admin_routes(): void
     {
         $user = $this->createUser('school_admin');
@@ -32,7 +32,7 @@ class RbacTest extends TestCase
         $response->assertOk();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function admissions_officer_cannot_access_admin_dashboard(): void
     {
         $user = $this->createUser('admissions_officer');
@@ -44,7 +44,7 @@ class RbacTest extends TestCase
         $response->assertForbidden();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function teacher_cannot_access_parent_routes(): void
     {
         $user = $this->createUser('teacher');
@@ -56,7 +56,7 @@ class RbacTest extends TestCase
         $response->assertForbidden();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function parent_can_access_parent_routes(): void
     {
         $user = $this->createUser('parent');
@@ -68,7 +68,7 @@ class RbacTest extends TestCase
         $response->assertOk();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function finance_officer_can_access_fees(): void
     {
         $user = $this->createUser('finance_officer');

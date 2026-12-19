@@ -1,14 +1,27 @@
-import { MetadataRoute } from 'next';
+import type { MetadataRoute } from 'next';
+import { getSiteUrl } from '@/lib/site-url';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const baseUrl = getSiteUrl();
 
   return {
     rules: [
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/admin/', '/parent/', '/api/'],
+        // Authenticated areas and auth flows are not for indexing.
+        disallow: [
+          '/admin/',
+          '/parent/',
+          '/teacher/',
+          '/student/',
+          '/api/',
+          '/payments/',
+          '/login',
+          '/register',
+          '/reset-password',
+          '/verify-email',
+        ],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

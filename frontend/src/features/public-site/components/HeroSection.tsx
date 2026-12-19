@@ -1,8 +1,6 @@
-'use client';
-
 import Link from 'next/link';
 
-export function HeroSection() {
+export function HeroSection({ schoolName }: { schoolName: string }) {
   return (
     <section className="relative bg-white overflow-hidden">
       <div className="container-wide">
@@ -12,7 +10,7 @@ export function HeroSection() {
             <span className="text-primary-600">Excellence in Education</span>
           </h1>
           <p className="text-lg md:text-xl text-neutral-600 mb-8 max-w-2xl mx-auto leading-relaxed">
-            We provide a world-class education that nurtures academic excellence, character development, and lifelong learning skills in every child.
+            Welcome to {schoolName}. From early years through secondary school, we nurture academic growth, character development and a lifelong love of learning in every child.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link href="/admissions/apply" className="btn-primary btn-lg">

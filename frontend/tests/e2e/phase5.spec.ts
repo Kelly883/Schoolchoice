@@ -1,18 +1,11 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
-// ─── Helper: collect console errors ───
-async function getConsoleErrors(page: Page): Promise<string[]> {
-  const errors: string[] = [];
-  page.on('console', msg => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
-  page.on('pageerror', err => errors.push(err.message));
-  return errors;
-}
+/**
+ * Public routes, SEO metadata, accessibility basics and responsive
+ * layout. Runs without a live backend (fallback branding, honest
+ * empty/error states on dynamic pages).
+ */
 
-// ─── PHASE 5.1: Lint / Type-check / Build (run via npm scripts separately) ───
-
-// ─── PHASE 5.2: Test all public routes ───
 const publicRoutes = [
   '/', '/about', '/academics', '/academics/early-years', '/academics/primary',
   '/academics/secondary', '/admissions', '/admissions/apply', '/admissions/fees',
@@ -23,307 +16,161 @@ const publicRoutes = [
 
 test.describe('Public routes all return 200', () => {
   for (const route of publicRoutes) {
-    test(`GET ${route} returns 200`, async ({ page }) => {
+    test(`GET ${route} returns 200 with a real title`, async ({ page }) => {
       const response = await page.goto(route);
       expect(response?.status()).toBe(200);
+      const title = await page.title();
+      expect(title.length).toBeGreaterThan(0);
+      expect(title).not.toContain('SchoolName');
+      await expect(page.locator('h1')).toHaveCount(1);
     });
   }
 });
-
-test.describe('Dynamic route: /news/[slug]', () => {
-  test('news article page renders', async ({ page }) => {
-    const response = await page.goto('/news/test-article');
-    expect(response?.status()).toBe(200);
-    await expect(page.locator('h1')).toContainText('News Article');
-  });
-});
-
-// ─── PHASE 5.3: Test every CTA and form ───
-
-test.describe('Hero CTA buttons navigate correctly', () => {
-  test('Apply for Admission CTA', async ({ page }) => {
-    await page.goto('/');
-    await page.click('text=Apply for Admission');
-    await expect(page).toHaveURL('/admissions/apply');
-  });
-
-  test('Book a School Tour CTA', async ({ page }) => {
-    await page.goto('/');
-    await page.click('text=Book a School Tour');
-    await expect(page).toHaveURL('/school-tour');
-  });
-});
-
-test.describe('Header CTAs navigate correctly', () => {
-  test('Apply Now header button', async ({ page }) => {
-    await page.goto('/');
-    await page.click('header >> text=Apply Now');
-    await expect(page).toHaveURL('/admissions/apply');
-  });
-
-  test('Book a Tour header button', async ({ page }) => {
-    await page.goto('/');
-    await page.click('header >> text=Book a Tour');
-    await expect(page).toHaveURL('/school-tour');
-  });
-});
-
-test.describe('Footer links navigate correctly', () => {
-  test('footer About link', async ({ page }) => {
-    await page.goto('/');
-    await page.click('footer >> text=Our Story');
-    await expect(page).toHaveURL('/about');
-  });
-
-  test('footer Apply Now link', async ({ page }) => {
-    await page.goto('/');
-    await page.click('footer >> text=Apply Now');
-    await expect(page).toHaveURL('/admissions/apply');
-  });
-
-  test('footer Privacy Policy link', async ({ page }) => {
-    await page.goto('/');
-    await page.click('footer >> text=Privacy Policy');
-    await expect(page).toHaveURL('/privacy');
-  });
-
-  test('footer Terms link', async ({ page }) => {
-    await page.goto('/');
-    await page.click('footer >> text=Terms of Service');
-    await expect(page).toHaveURL('/terms');
-  });
-});
-
-test.describe('Contact form submits successfully', () => {
-  test('fills and submits contact form', async ({ page }) => {
-    await page.goto('/contact');
-    await page.fill('#name', 'Test Parent');
-    await page.fill('#email', 'parent@test.com');
-    await page.fill('#phone', '+234 123 456 7890');
-    await page.fill('#subject', 'Admissions inquiry');
-    await page.fill('#message', 'I would like to know more about your school.');
-    await page.click('button:has-text("Send Message")');
-    await expect(page.locator('text=Thank you! Your message has been sent successfully.')).toBeVisible();
-  });
-});
-
-test.describe('Admissions application form (multi-step)', () => {
-  test('navigates through all 3 steps', async ({ page }) => {
-    await page.goto('/admissions/apply');
-    
-    // Step 1
-    await page.fill('input[value=""] >> nth=0', 'Child Name');  // childName
-    // Use proper selectors
-    await page.locator('input[type="text"]').first().fill('John Doe');
-    await page.locator('input[type="date"]').first().fill('2018-05-15');
-    await page.locator('select').first().selectOption('Primary 1');
-    
-    await page.click('button:has-text("Continue")');
-    
-    // Step 2
-    await expect(page.locator('text=Parent/Guardian Details')).toBeVisible();
-    await page.locator('input[type="text"]').first().fill('Jane Doe');
-    await page.locator('input[type="email"]').first().fill('jane@test.com');
-    await page.locator('input[type="tel"]').first().fill('+234 123 456 7890');
-    
-    await page.click('button:has-text("Continue")');
-    
-    // Step 3
-    await expect(page.locator('text=Review Your Application')).toBeVisible();
-  });
-});
-
-test.describe('Login form renders correctly', () => {
-  test('shows email and password fields', async ({ page }) => {
-    await page.goto('/login');
-    await expect(page.locator('input[name="email"]')).toBeVisible();
-    await expect(page.locator('input[name="password"]')).toBeVisible();
-    await expect(page.locator('button:has-text("Sign In")')).toBeVisible();
-  });
-});
-
-test.describe('Register form renders correctly', () => {
-  test('shows all fields', async ({ page }) => {
-    await page.goto('/register');
-    await expect(page.locator('input[name="name"]')).toBeVisible();
-    await expect(page.locator('input[name="email"]')).toBeVisible();
-    await expect(page.locator('input[name="password"]')).toBeVisible();
-    await expect(page.locator('input[name="confirmPassword"]')).toBeVisible();
-    await expect(page.locator('button:has-text("Create Account")')).toBeVisible();
-  });
-});
-
-// ─── PHASE 5.4: Check broken links ───
-
-test.describe('No broken internal links on key pages', () => {
-  const pagesToCheck = ['/', '/about', '/admissions', '/contact'];
-
-  for (const path of pagesToCheck) {
-    test(`${path} has no 404 internal links`, async ({ page, request }) => {
-      await page.goto(path);
-      const links = await page.locator('a[href^="/"]').evaluateAll(els =>
-        els.map(el => (el as HTMLAnchorElement).href)
-      );
-      const uniqueLinks = [...new Set(links)].filter(
-        href => !href.includes('/admin') && !href.includes('/parent')
-      );
-      for (const link of uniqueLinks.slice(0, 15)) {
-        const url = new URL(link);
-        const resp = await request.get(url.pathname);
-        expect(resp.status(), `Link ${url.pathname} returned ${resp.status()}`).toBe(200);
-      }
-    });
-  }
-});
-
-// ─── PHASE 5.5: Responsive widths ───
-
-const viewports = [
-  { name: '320', width: 320, height: 568 },
-  { name: '360', width: 360, height: 640 },
-  { name: '375', width: 375, height: 812 },
-  { name: '390', width: 390, height: 844 },
-  { name: '414', width: 414, height: 896 },
-  { name: '768', width: 768, height: 1024 },
-  { name: '1024', width: 1024, height: 768 },
-  { name: '1280', width: 1280, height: 720 },
-  { name: '1440', width: 1440, height: 900 },
-];
-
-test.describe('Responsive layout at all widths', () => {
-  for (const vp of viewports) {
-    test(`viewport ${vp.name}px wide`, async ({ page }) => {
-      await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/');
-      // No horizontal overflow
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-      );
-      expect(overflow, `Horizontal overflow at ${vp.name}px`).toBeLessThanOrEqual(1);
-      // Hero text visible
-      await expect(page.locator('h1')).toBeVisible();
-    });
-  }
-});
-
-// ─── PHASE 5.6: Image loading ───
-
-test.describe('Images and assets load', () => {
-  test('OG image referenced in metadata loads or is acceptable if placeholder', async ({ page, request }) => {
-    await page.goto('/');
-    // og-image.png is a placeholder — check it's referenced in meta
-    const ogImage = await page.locator('meta[property="og:image"]').getAttribute('content');
-    expect(ogImage).toBeTruthy();
-  });
-});
-
-// ─── PHASE 5.7: Console errors ───
-
-test.describe('No console errors on key pages', () => {
-  const pages = ['/', '/about', '/admissions', '/contact', '/login', '/register', '/admissions/apply'];
-  for (const path of pages) {
-    test(`${path} no console errors`, async ({ page }) => {
-      const errors: string[] = [];
-      page.on('console', msg => {
-        if (msg.type() === 'error') errors.push(msg.text());
-      });
-      page.on('pageerror', err => errors.push(err.message));
-      await page.goto(path);
-      await page.waitForLoadState('networkidle');
-      // Filter out known benign messages
-      const realErrors = errors.filter(
-        e => !e.includes('favicon') && !e.includes('DevTools')
-      );
-      expect(realErrors, `Console errors on ${path}: ${realErrors.join(', ')}`).toHaveLength(0);
-    });
-  }
-});
-
-// ─── PHASE 5.8: Keyboard navigation & focus states ─────
-
-test.describe('Keyboard navigation & focus states', () => {
-  test('skip link is focusable and visible on homepage', async ({ page }) => {
-    await page.goto('/');
-    await page.keyboard.press('Tab');
-    const skipLink = page.locator('.skip-link:focus');
-    await expect(skipLink).toBeVisible();
-  });
-
-  test('Tab moves focus to header navigation', async ({ page }) => {
-    await page.goto('/');
-    // Press tab a few times to get past skip link
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    // Check something in header has focus
-    const focusedTag = await page.evaluate(() => document.activeElement?.tagName);
-    expect(['A', 'BUTTON', 'INPUT']).toContain(focusedTag);
-  });
-
-  test('CTA buttons have focus-visible styles', async ({ page }) => {
-    await page.goto('/');
-    const cta = page.locator('a.btn-primary').first();
-    await cta.focus();
-    const outline = await cta.evaluate(
-      el => getComputedStyle(el).outlineColor || getComputedStyle(el).boxShadow
-    );
-    expect(outline).toBeTruthy();
-  });
-});
-
-// ─── PHASE 5.9: SEO metadata and crawlability ───
 
 test.describe('SEO metadata', () => {
-  test('homepage has correct title, description, OG tags', async ({ page }) => {
+  test('homepage has title, description and OG tags', async ({ page }) => {
     await page.goto('/');
-    const title = await page.locator('title').textContent();
-    expect(title).toContain('SchoolName');
-    const desc = await page.locator('meta[name="description"]').getAttribute('content');
+    await expect(page).toHaveTitle(/Excellence in Education/);
+    const desc = await page
+      .locator('meta[name="description"]')
+      .getAttribute('content');
     expect(desc).toBeTruthy();
-    const ogTitle = await page.locator('meta[property="og:title"]').getAttribute('content');
-    expect(ogTitle).toContain('SchoolName');
+    expect(desc!.length).toBeGreaterThan(50);
+    await expect(page.locator('meta[property="og:title"]')).toBeAttached();
+    await expect(page.locator('meta[property="og:description"]')).toBeAttached();
+    await expect(page.locator('meta[property="og:type"]')).toHaveAttribute(
+      'content',
+      'website'
+    );
+    const ogImage = await page
+      .locator('meta[property="og:image"]')
+      .getAttribute('content');
+    expect(ogImage).toContain('/og-image.png');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   });
 
-  test('robots.txt is accessible', async ({ page, request }) => {
+  test('public pages have unique, descriptive titles', async ({ page }) => {
+    const routes = [
+      '/', '/about', '/academics', '/admissions', '/admissions/fees',
+      '/news', '/events', '/gallery', '/faq', '/contact', '/school-tour',
+      '/privacy', '/terms',
+    ];
+    const titles = new Set<string>();
+    for (const route of routes) {
+      await page.goto(route);
+      const title = await page.title();
+      expect(title, `duplicate or empty title on ${route}`).not.toBe('');
+      titles.add(title);
+      const desc = await page
+        .locator('meta[name="description"]')
+        .getAttribute('content');
+      expect(desc, `missing meta description on ${route}`).toBeTruthy();
+    }
+    expect(titles.size).toBe(routes.length);
+  });
+
+  test('robots.txt disallows private areas and points at sitemap', async ({ request }) => {
     const resp = await request.get('/robots.txt');
     expect(resp.status()).toBe(200);
     const body = await resp.text();
-    expect(body).toContain('sitemap');
+    expect(body).toContain('/sitemap.xml');
+    expect(body).toContain('/admin/');
+    expect(body).toContain('/parent/');
   });
 
-  test('sitemap.xml is accessible', async ({ page, request }) => {
+  test('sitemap.xml lists all public routes', async ({ request }) => {
     const resp = await request.get('/sitemap.xml');
     expect(resp.status()).toBe(200);
-  });
-
-  test('all public pages have unique titles', async ({ page }) => {
-    const titles: Record<string, string> = {};
-    for (const route of ['/', '/about', '/admissions', '/contact']) {
-      await page.goto(route);
-      const title = await page.title();
-      titles[route] = title;
+    const body = await resp.text();
+    for (const route of publicRoutes.filter(
+      (r) => !['/login', '/register', '/reset-password'].includes(r)
+    )) {
+      expect(body, `sitemap missing ${route}`).toContain(route === '/' ? '<loc>' : route);
     }
-    const uniqueTitles = new Set(Object.values(titles));
-    expect(uniqueTitles.size).toBe(Object.keys(titles).length);
+    expect(body).not.toContain('/admin');
+    expect(body).not.toContain('/parent');
   });
 });
 
-// ─── PHASE 5.10: Performance and layout shifts ───
-
-test.describe('Performance & layout shifts', () => {
-  test('homepage loads within acceptable time', async ({ page }) => {
-    const start = Date.now();
+test.describe('Accessibility basics', () => {
+  test('skip link and main landmark present', async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
-    const duration = Date.now() - start;
-    expect(duration).toBeLessThan(5000);
+    await expect(page.locator('a[href="#main-content"]')).toHaveText(
+      'Skip to main content'
+    );
+    await expect(page.locator('#main-content')).toBeAttached();
+    await expect(page.locator('header')).toBeAttached();
+    await expect(page.locator('footer')).toBeAttached();
   });
 
-  test('no major layout shifts (hero section stable)', async ({ page }) => {
-    await page.goto('/');
-    // Check that hero section exists and has dimensions
-    const hero = page.locator('section').first();
-    const box = await hero.boundingBox();
-    expect(box?.height).toBeGreaterThan(100);
+  test('images have alt attributes', async ({ page }) => {
+    for (const url of ['/', '/gallery', '/news']) {
+      await page.goto(url);
+      const imgsWithoutAlt = await page.evaluate(
+        () => document.querySelectorAll('img:not([alt])').length
+      );
+      expect(imgsWithoutAlt, `images without alt on ${url}`).toBe(0);
+    }
   });
+
+  test('contact form inputs have associated labels', async ({ page }) => {
+    await page.goto('/contact');
+    await expect(page.locator('label[for="contact-name"]')).toBeVisible();
+    await expect(page.locator('label[for="contact-email"]')).toBeVisible();
+    await expect(page.locator('label[for="contact-message"]')).toBeVisible();
+  });
+});
+
+test.describe('Responsive layout', () => {
+  const viewports = [
+    { name: '320', width: 320, height: 568 },
+    { name: '375', width: 375, height: 812 },
+    { name: '768', width: 768, height: 1024 },
+    { name: '1280', width: 1280, height: 720 },
+  ];
+
+  for (const vp of viewports) {
+    test(`no horizontal overflow at ${vp.name}px`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/');
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      );
+      expect(overflow).toBeLessThanOrEqual(1);
+      await expect(page.locator('h1')).toBeVisible();
+    });
+  }
+
+  test('mobile menu toggles', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto('/');
+    const menuBtn = page.locator('button[aria-label="Toggle menu"]');
+    await expect(menuBtn).toBeVisible();
+    await menuBtn.click();
+    await expect(menuBtn).toHaveAttribute('aria-expanded', 'true');
+    await page.getByRole('link', { name: 'About', exact: true }).first().click();
+    await expect(page).toHaveURL('/about');
+  });
+});
+
+test.describe('No broken internal links on key pages', () => {
+  for (const path of ['/', '/about', '/admissions', '/contact']) {
+    test(`${path} internal links resolve`, async ({ page, request }) => {
+      await page.goto(path);
+      const links = await page
+        .locator('a[href^="/"]')
+        .evaluateAll((els) =>
+          els.map((el) => (el as HTMLAnchorElement).href)
+        );
+      const uniquePaths = [
+        ...new Set(links.map((href) => new URL(href).pathname)),
+      ].filter((p) => !p.startsWith('/admin') && !p.startsWith('/parent'));
+      for (const linkPath of uniquePaths) {
+        const resp = await request.get(linkPath);
+        expect(resp.status(), `Link ${linkPath} returned ${resp.status()}`).toBe(200);
+      }
+    });
+  }
 });

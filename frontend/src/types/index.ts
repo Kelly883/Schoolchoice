@@ -7,6 +7,8 @@ export interface User {
   role: 'super_admin' | 'school_admin' | 'admissions_officer' | 'finance_officer' | 'teacher' | 'parent' | 'student';
   email_verified_at?: string;
   last_activity_at?: string;
+  /** Account status: 'active' | 'disabled' when the API exposes it. */
+  status?: string;
 }
 
 export interface Student {
@@ -125,52 +127,109 @@ export interface SchoolTour {
 
 export interface FeeStructure {
   id: number;
-  class_id?: number;
-  academic_session_id?: number;
+  class_id?: number | null;
+  academic_session_id?: number | null;
   name: string;
-  amount: number;
-  due_date?: string;
-  description?: string;
+  /** Laravel decimal columns serialise as strings; parse before use. */
+  amount: number | string;
+  due_date?: string | null;
+  description?: string | null;
   is_recurring: boolean;
+  /** Number of invoices issued against this structure (delete is blocked above 0). */
+  invoices_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+/** Student summary embedded in invoice responses. */
+export interface StudentSummary {
+  id: number;
+  first_name: string;
+  last_name: string;
+  /** Full name, when the API provides it. */
+  name?: string;
+  admission_number?: string | null;
+  /** Class summary — object with a name, or a plain label. */
+  class?: { id?: number; name: string } | string | null;
 }
 
 export interface Invoice {
   id: number;
   student_id: number;
-  fee_structure_id?: number;
-  amount: number;
-  due_date?: string;
-  status: 'pending' | 'paid' | 'overdue' | 'cancelled';
-  generated_at?: string;
-  paid_at?: string;
-  paid_amount?: number;
+  fee_structure_id?: number | null;
+  /** Money fields may arrive as strings (decimal columns). */
+  amount: number | string;
+  paid_amount: number | string;
+  balance: number | string;
+  due_date?: string | null;
+  /** Backend lifecycle: pending (nothing paid) -> partial -> paid. */
+  status: 'pending' | 'partial' | 'paid';
+  paid_at?: string | null;
+  student?: StudentSummary | null;
+  created_at?: string;
+  updated_at?: string;
 }
+
+export type PaymentGateway = 'paystack' | 'flutterwave';
 
 export interface Payment {
   id: number;
-  user_id: number;
-  invoice_id?: number;
-  amount: number;
+  invoice_id?: number | null;
+  amount: number | string;
   currency: string;
-  gateway: 'paystack' | 'flutterwave';
-  gateway_reference?: string;
-  gateway_response?: Record<string, unknown>;
-  status: 'pending' | 'processing' | 'successful' | 'failed' | 'cancelled' | 'refunded';
-  paid_at?: string;
-  verified_at?: string;
-  verified_by?: number;
-  metadata?: Record<string, unknown>;
-  receipt?: Receipt;
+  gateway: PaymentGateway;
+  gateway_reference?: string | null;
+  /** Alias of gateway_reference. */
+  reference?: string | null;
+  /** Hosted checkout URL, present while the payment is pending. */
+  authorization_url?: string | null;
+  status: 'pending' | 'successful' | 'failed';
+  paid_at?: string | null;
+  receipt?: Receipt | null;
+  /**
+   * Reconciliation flags, exposed by the backend when a payment needs
+   * review (gateway amount/currency mismatch, overpayment). Optional:
+   * absent on unflagged payments and older API versions.
+   */
+  flagged?: boolean;
+  flagged_at?: string | null;
+  /**
+   * Amount actually credited to the invoice, when the backend exposes
+   * it. May be less than `amount` (the sum taken at the gateway) when
+   * the payment overpaid the invoice balance; the excess is
+   * `overpayment_amount`. Absent on older API versions — do not infer
+   * it from `amount`.
+   */
+  credited_amount?: number | string | null;
+  /** Excess taken beyond the invoice balance; 0/absent when none. */
+  overpayment_amount?: number | string | null;
+  /** Backend reconciliation flag (e.g. 'overpayment'); null when clean. */
+  reconciliation_flag?: string | null;
+  /** @deprecated Older name for reconciliation_flag; kept for back-compat. */
+  reconciliation_status?: string | null;
+  mismatch?:
+    | boolean
+    | {
+        expected_amount?: number | string | null;
+        received_amount?: number | string | null;
+        expected_currency?: string | null;
+        received_currency?: string | null;
+      }
+    | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface Receipt {
   id: number;
   payment_id: number;
   receipt_number: string;
-  amount: number;
-  issued_at?: string;
-  downloaded_at?: string;
-  file_path?: string;
+  amount: number | string;
+  issued_at?: string | null;
+  /** Embedded payment (with its reference) and invoice, when provided. */
+  payment?: Pick<Payment, 'id' | 'gateway' | 'gateway_reference' | 'reference'> | null;
+  invoice?: Pick<Invoice, 'id' | 'student_id' | 'amount' | 'status'> | null;
+  created_at?: string;
 }
 
 export interface Attendance {

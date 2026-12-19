@@ -1,0 +1,387 @@
+# Schoolchoice production-like stack (single host).
+#
+#   cp .env.compose.example .env   # fill APP_KEY + POSTGRES_PASSWORD etc.
+#   docker compose up -d --build
+#   docker compose exec backend php artisan db:seed --force   # first run
+#
+# Frontend: http://localhost:3000   Backend API: http://localhost:8000/api/v1
+# (backend port is bound to 127.0.0.1 only; see backend service).
+#
+# This is a single-host deployment. For internet exposure put a TLS
+# reverse proxy (Caddy/Traefik/nginx) in front of frontend+backend and
+# set APP_URL/FRONTEND_URL/NEXT_PUBLIC_* to the public https URLs
+# (NEXT_PUBLIC_* are build args: rebuild after changing them).
+# Postgres and Redis publish no host ports on purpose.
+#
+# Backups: `docker compose --profile backup run --rm backup`
+# (scripts/backup.sh; schedule it from host cron, see DEPLOYMENT.md).
+# Restore defaults to a scratch database: `--profile restore` service.
+#
+# Image tags: set IMAGE_TAG to an immutable tag (git SHA or date) in
+# .env for every deploy you may need to roll back to, e.g.
+# IMAGE_TAG=2026-12-19-a1b2c3d. The `latest` default is for local
+# convenience only; reusing a tag destroys your rollback point.
+# See DEPLOYMENT.md.
+
+name: schoolchoice
+
+x-backend-env: &backend-env
+  APP_NAME: ${APP_NAME:-School Digital Platform}
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_KEY: ${APP_KEY:?Set APP_KEY in .env (php artisan key:generate --show)}
+  APP_URL: ${APP_URL:-http://localhost:8000}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: ${LOG_LEVEL:-warning}
+  DB_CONNECTION: pgsql
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_DATABASE: ${POSTGRES_DB:-school_platform}
+  DB_USERNAME: ${POSTGRES_USER:-school_platform}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  # Required, and wired to `redis-server --requirepass` below: the two
+  # must always match. Generate: openssl rand -hex 32
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env (openssl rand -hex 32)}
+  CACHE_STORE: redis
+  # Rate-limiter store: database (shared, non-Redis) so auth/public
+  # limiters keep working during a Redis outage instead of 500ing;
+  # the cache table is migrated. Health itself is exempt from
+  # throttle middleware (fail-open in-closure limiter) and returns
+  # 503 degraded when Redis is down. See DEPLOYMENT.md.
+  CACHE_LIMITER_STORE: database
+  QUEUE_CONNECTION: redis
+  # Must exceed worker --timeout=180 (job $timeout max 170); see
+  # backend/config/queue.php. Keep in sync with render.yaml.
+  REDIS_QUEUE_RETRY_AFTER: "240"
+  DB_QUEUE_RETRY_AFTER: "240"
+  SESSION_DRIVER: redis
+  SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
+  SESSION_IDLE_TIMEOUT_MINUTES: ${SESSION_IDLE_TIMEOUT_MINUTES:-30}
+  SESSION_ABSOLUTE_TIMEOUT_MINUTES: ${SESSION_ABSOLUTE_TIMEOUT_MINUTES:-480}
+  # Narrow default, NOT "*": the backend is reachable only from the
+  # compose network (frontend SSR) and via the 127.0.0.1-published
+  # port (host TLS proxy; Docker NAT presents that as the bridge
+  # gateway, a private address). Trusting X-Forwarded-* from private
+  # ranges therefore covers loopback/frontend proxying while a direct
+  # internet client can never reach the backend to spoof headers.
+  # If your proxy sits elsewhere, set TRUSTED_PROXIES to its exact
+  # IP/CIDR. Never set "*" if the backend port is ever published
+  # beyond loopback. (Backend code default is deny-all when unset.)
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+  ADMIN_NAME: ${ADMIN_NAME:-Super Admin}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+  MAIL_MAILER: ${MAIL_MAILER:-smtp}
+  MAIL_HOST: ${MAIL_HOST:-}
+  MAIL_PORT: ${MAIL_PORT:-587}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-tls}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-noreply@example.com}
+  MAIL_FROM_NAME: ${MAIL_FROM_NAME:-School Digital Platform}
+  PAYSTACK_PUBLIC_KEY: ${PAYSTACK_PUBLIC_KEY:-}
+  PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+  PAYSTACK_PAYMENT_URL: https://api.paystack.co
+  FLUTTERWAVE_PUBLIC_KEY: ${FLUTTERWAVE_PUBLIC_KEY:-}
+  FLUTTERWAVE_SECRET_KEY: ${FLUTTERWAVE_SECRET_KEY:-}
+  FLUTTERWAVE_WEBHOOK_SECRET_HASH: ${FLUTTERWAVE_WEBHOOK_SECRET_HASH:-}
+  FLUTTERWAVE_PAYMENT_URL: https://api.flutterwave.com/v3
+  # Refund issuance gate: OFF until DEPLOYMENT.md §7 checklist passes.
+  REFUNDS_ENABLED: ${REFUNDS_ENABLED:-false}
+  FILESYSTEM_DISK: local
+
+x-backend-common: &backend-common
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  image: schoolchoice-backend:${IMAGE_TAG:-latest}
+  restart: unless-stopped
+  volumes:
+    # Persists storage/app/public (web-served images via the build-time
+    # public/storage symlink) and storage/app/private (documents, NEVER
+    # web-served; nginx root is public/ and /storage/private/* is 404).
+    - backend_storage:/var/www/html/storage/app
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-school_platform}
+      POSTGRES_USER: ${POSTGRES_USER:-school_platform}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env (openssl rand -hex 32)}
+    # noeviction: queue jobs and rate-limit counters must never be
+    # silently evicted under memory pressure. --requirepass matches
+    # the backend REDIS_PASSWORD (note: visible in `docker inspect`;
+    # acceptable on a single host, redis publishes no port).
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env (openssl rand -hex 32)}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    <<: *backend-common
+    environment:
+      <<: *backend-env
+      PORT: "8080"
+      # Exactly one service migrates. Worker/scheduler wait for the
+      # backend healthcheck, which only passes after migrations finish
+      # (entrypoint migrates before starting nginx/php-fpm). The
+      # entrypoint also ignores RUN_MIGRATIONS for non-web commands.
+      RUN_MIGRATIONS: "true"
+      # php-fpm pool sizing (see backend/docker/php-fpm-www.conf).
+      PHP_FPM_MAX_CHILDREN: ${PHP_FPM_MAX_CHILDREN:-20}
+      PHP_FPM_START_SERVERS: ${PHP_FPM_START_SERVERS:-4}
+      PHP_FPM_MIN_SPARE_SERVERS: ${PHP_FPM_MIN_SPARE_SERVERS:-2}
+      PHP_FPM_MAX_SPARE_SERVERS: ${PHP_FPM_MAX_SPARE_SERVERS:-6}
+    ports:
+      # Loopback only: the API is reached via the frontend rewrite /
+      # a same-host TLS proxy, never directly from the internet.
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    stop_grace_period: 30s
+
+  worker:
+    <<: *backend-common
+    environment:
+      <<: *backend-env
+      RUN_MIGRATIONS: "false"
+      # Secret minimisation: the worker sends queued mail and runs
+      # payment/refund jobs (needs MAIL_*/gateway keys), but it never
+      # seeds the super admin.
+      ADMIN_EMAIL: ""
+      ADMIN_PASSWORD: ""
+    # Mail is queued; --queue=default must match the queue names the
+    # backend dispatches to (see DEPLOYMENT.md queue section).
+    command:
+      - php
+      - artisan
+      - queue:work
+      - redis
+      - --queue=default
+      - --tries=3
+      - --timeout=180
+      - --sleep=3
+      - --max-time=3600
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    # The image HEALTHCHECK probes the web port; a worker has no HTTP
+    # listener, so it would report unhealthy forever. Disabled.
+    healthcheck:
+      disable: true
+    stop_grace_period: 60s
+
+  scheduler:
+    <<: *backend-common
+    environment:
+      <<: *backend-env
+      RUN_MIGRATIONS: "false"
+      # Secret minimisation: the scheduler only dispatches scheduled
+      # work; it needs neither admin seed nor payment or mail
+      # credentials. The stale payment/refund sweeps are queued jobs
+      # (app/Jobs/RefreshStale*Job) executed by the worker, which
+      # holds the gateway secrets — never inline on the scheduler.
+      ADMIN_EMAIL: ""
+      ADMIN_PASSWORD: ""
+      MAIL_PASSWORD: ""
+      PAYSTACK_SECRET_KEY: ""
+      FLUTTERWAVE_SECRET_KEY: ""
+      FLUTTERWAVE_WEBHOOK_SECRET_HASH: ""
+    # Exactly one scheduler instance, ever (duplicate runs = duplicate
+    # scheduled work: pruning, reminders, ...).
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    stop_grace_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Browser-reachable API URL (baked into the bundle at build).
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+        NEXT_PUBLIC_SCHOOL_NAME: ${NEXT_PUBLIC_SCHOOL_NAME:-}
+        # Server-side rewrite target (baked at build): internal address.
+        API_BASE_URL: ${API_BASE_URL:-http://backend:8080/api/v1}
+    image: schoolchoice-frontend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      # RUNTIME server-side API base for SSR fetches
+      # (src/lib/public-site.ts reads API_URL). Without this, SSR
+      # falls back to NEXT_PUBLIC_API_URL (browser address) and the
+      # public site renders empty from inside the container.
+      API_URL: ${API_URL:-http://backend:8080/api/v1}
+      # Keep in sync with the build arg of the same name (SSR reads
+      # this at runtime, the browser bundle has it baked in).
+      NEXT_PUBLIC_SCHOOL_NAME: ${NEXT_PUBLIC_SCHOOL_NAME:-}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # One-shot backup (profile-gated; never started by `compose up`).
+  #   docker compose --profile backup run --rm backup
+  # Schedule from host cron, e.g. daily 02:30:
+  #   30 2 * * * cd /path/to/Schoolchoice && docker compose --profile backup run --rm backup >> /var/log/schoolchoice-backup.log 2>&1
+  # Uses the backend image (pg_dump/age/gpg are installed in it) with
+  # the entrypoint bypassed; scripts/ is mounted read-only. Bundles
+  # land in ${BACKUP_HOST_DIR:-./backups} on the host — copy them
+  # off-host. Storage is mounted read-only.
+  backup:
+    profiles: ["backup"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: schoolchoice-backend:${IMAGE_TAG:-latest}
+    restart: "no"
+    entrypoint: ["sh", "/scripts/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-school_platform}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:-school_platform}
+      STORAGE_PATH: /storage/app
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_GPG_PASSPHRASE_FILE: ${BACKUP_GPG_PASSPHRASE_FILE:-}
+    volumes:
+      - backend_storage:/storage/app:ro
+      - ./scripts:/scripts:ro
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  # One-shot restore (profile-gated). Defaults to a SCRATCH database
+  # (<db>_restore_test) and scratch storage under /backups; see
+  # scripts/restore.sh for the live-restore guard. Example:
+  #   RESTORE_BUNDLE=/backups/schoolchoice-backup-YYYYmmdd-HHMMSS \
+  #     docker compose --profile restore run --rm restore
+  # For a deliberate live restore also set RESTORE_DB,
+  # RESTORE_STORAGE_PATH=/storage/app and pass the flag:
+  #   docker compose --profile restore run --rm restore \
+  #     --i-understand-this-is-live "$RESTORE_BUNDLE"
+  # (arguments after the service name are appended to the entrypoint;
+  # stop backend/worker/scheduler first).
+  restore:
+    profiles: ["restore"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: schoolchoice-backend:${IMAGE_TAG:-latest}
+    restart: "no"
+    entrypoint: ["sh", "/scripts/restore.sh"]
+    # Default argument; override on the command line as shown above.
+    command: ["${RESTORE_BUNDLE:-/backups/SET-RESTORE_BUNDLE}"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-school_platform}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:-school_platform}
+      STORAGE_PATH: /storage/app
+      RESTORE_DB: ${RESTORE_DB:-}
+      RESTORE_STORAGE_PATH: ${RESTORE_STORAGE_PATH:-/backups/restore-test-storage}
+      BACKUP_AGE_IDENTITY_FILE: ${BACKUP_AGE_IDENTITY_FILE:-}
+      BACKUP_GPG_PASSPHRASE_FILE: ${BACKUP_GPG_PASSPHRASE_FILE:-}
+    volumes:
+      - backend_storage:/storage/app
+      - ./scripts:/scripts:ro
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+volumes:
+  postgres_data:
+  redis_data:
+  backend_storage:

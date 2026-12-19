@@ -6,9 +6,12 @@ use App\Features\Admissions\Controllers\TourController;
 
 Route::prefix('admissions')->group(function () {
     // Public
-    Route::post('applications', [ApplicationController::class, 'store']);
-    Route::get('applications/track', [ApplicationController::class, 'track']);
-    Route::post('tours', [TourController::class, 'store']);
+    Route::post('applications', [ApplicationController::class, 'store'])
+        ->middleware('throttle:public-submit');
+    Route::get('applications/track', [ApplicationController::class, 'track'])
+        ->middleware('throttle:application-track');
+    Route::post('tours', [TourController::class, 'store'])
+        ->middleware('throttle:public-submit');
 
     // Protected
     Route::middleware(['bearer', 'role:super_admin,school_admin,admissions_officer'])->group(function () {

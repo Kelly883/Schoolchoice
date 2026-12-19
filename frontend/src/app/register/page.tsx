@@ -1,5 +1,11 @@
-import { AuthLayout } from '@/components/layout';
+import { AuthLayout } from '@/components/layout/AuthLayout';
 import { RegisterForm } from '@/features/auth/components/RegisterForm';
+import { pageMetadata } from '@/lib/public-site';
+
+export const metadata = {
+  ...pageMetadata({ title: 'Create Account', description: 'Register for a parent account to follow your child’s school life.', path: '/register' }),
+  robots: { index: false, follow: false },
+};
 
 export default function RegisterPage() {
   return (

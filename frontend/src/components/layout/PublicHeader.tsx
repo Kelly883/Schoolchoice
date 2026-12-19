@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { cn } from '@/lib/utils/cn';
 
 const navigation = [
   { name: 'About', href: '/about' },
@@ -15,7 +14,7 @@ const navigation = [
   { name: 'Contact', href: '/contact' },
 ];
 
-export function PublicHeader() {
+export function PublicHeader({ schoolName }: { schoolName: string }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
@@ -25,10 +24,10 @@ export function PublicHeader() {
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2">
             <div className="w-10 h-10 bg-primary-600 rounded-lg flex items-center justify-center">
-              <span className="text-white font-bold text-lg">S</span>
+              <span className="text-white font-bold text-lg" aria-hidden="true">{schoolName.charAt(0).toUpperCase()}</span>
             </div>
             <div className="hidden sm:block">
-              <span className="font-display font-bold text-xl text-neutral-900">SchoolName</span>
+              <span className="font-display font-bold text-xl text-neutral-900">{schoolName}</span>
               <span className="block text-xs text-neutral-500 -mt-1">Excellence in Education</span>
             </div>
           </Link>

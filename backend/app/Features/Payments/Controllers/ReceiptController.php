@@ -2,48 +2,29 @@
 
 namespace App\Features\Payments\Controllers;
 
+use App\Features\Payments\Services\PaymentPresenter;
 use App\Http\Controllers\Controller;
+use App\Models\Receipt;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class ReceiptController extends Controller
 {
-    public function index(): JsonResponse
+    /**
+     * The authenticated parent's own receipts, with payment reference
+     * and invoice summary.
+     */
+    public function parentIndex(Request $request): JsonResponse
     {
-        return response()->json([
-            'success' => true,
-            'data' => [],
-        ]);
-    }
+        $receipts = Receipt::with('payment.invoice.student')
+            ->whereHas('payment', fn ($q) => $q->where('user_id', $request->user()->id))
+            ->latest()
+            ->get()
+            ->map(fn (Receipt $r) => PaymentPresenter::receipt($r));
 
-    public function store(): JsonResponse
-    {
         return response()->json([
             'success' => true,
-            'message' => 'Created successfully.',
-        ], 201);
-    }
-
-    public function show(int $id): JsonResponse
-    {
-        return response()->json([
-            'success' => true,
-            'data' => null,
-        ]);
-    }
-
-    public function update(int $id): JsonResponse
-    {
-        return response()->json([
-            'success' => true,
-            'message' => 'Updated successfully.',
-        ]);
-    }
-
-    public function destroy(int $id): JsonResponse
-    {
-        return response()->json([
-            'success' => true,
-            'message' => 'Deleted successfully.',
+            'data' => $receipts,
         ]);
     }
 }

@@ -37,6 +37,11 @@ class SchoolClass extends Model
     /**
      * Get the academic session.
      */
+    public function subjects()
+    {
+        return $this->hasMany(Subject::class, 'class_id');
+    }
+
     public function academicSession()
     {
         return $this->belongsTo(AcademicSession::class);

@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Hash;
 
 class AdmissionsTest extends TestCase
 {
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function public_can_submit_application(): void
     {
         $response = $this->postJson('/api/v1/admissions/applications', [
@@ -22,13 +22,15 @@ class AdmissionsTest extends TestCase
         ]);
 
         $response->assertCreated();
+        $response->assertJsonPath('success', true);
+        $this->assertNotEmpty($response->json('data.application_number'));
         $this->assertDatabaseHas('applications', [
             'applicant_email' => 'john@example.com',
             'child_name' => 'Jane Doe',
         ]);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function application_requires_valid_data(): void
     {
         $response = $this->postJson('/api/v1/admissions/applications', [
@@ -38,7 +40,7 @@ class AdmissionsTest extends TestCase
         $response->assertUnprocessable();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function public_can_track_application(): void
     {
         $application = Application::create([
@@ -53,13 +55,13 @@ class AdmissionsTest extends TestCase
             'submitted_at' => now(),
         ]);
 
-        $response = $this->getJson('/api/v1/admissions/applications/track?application_number=APP-TEST123');
+        $response = $this->getJson('/api/v1/admissions/applications/track?application_number=APP-TEST123&applicant_email=john@example.com');
 
         $response->assertOk();
         $response->assertJsonFragment(['application_number' => 'APP-TEST123']);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function admin_can_view_applications(): void
     {
         $admin = User::create([
@@ -78,7 +80,7 @@ class AdmissionsTest extends TestCase
         $response->assertOk();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function non_admin_cannot_view_applications(): void
     {
         $parent = User::create([
@@ -97,7 +99,7 @@ class AdmissionsTest extends TestCase
         $response->assertForbidden();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function public_can_book_tour(): void
     {
         $response = $this->postJson('/api/v1/admissions/tours', [
@@ -111,7 +113,7 @@ class AdmissionsTest extends TestCase
         $this->assertDatabaseHas('school_tours', ['email' => 'john@example.com']);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     function double_booking_prevention_works(): void
     {
         // Create first booking

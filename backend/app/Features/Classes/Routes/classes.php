@@ -1,5 +1,19 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Features\Classes\Controllers\ClassController;
+use App\Features\Classes\Controllers\SubjectController;
 
-// TODO: Define routes for Classes
+Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])->group(function () {
+    Route::get('classes', [ClassController::class, 'index']);
+    Route::post('classes', [ClassController::class, 'store']);
+    Route::get('classes/{id}', [ClassController::class, 'show'])->whereNumber('id');
+    Route::put('classes/{id}', [ClassController::class, 'update'])->whereNumber('id');
+    Route::delete('classes/{id}', [ClassController::class, 'destroy'])->whereNumber('id');
+
+    Route::get('subjects', [SubjectController::class, 'index']);
+    Route::post('subjects', [SubjectController::class, 'store']);
+    Route::get('subjects/{id}', [SubjectController::class, 'show'])->whereNumber('id');
+    Route::put('subjects/{id}', [SubjectController::class, 'update'])->whereNumber('id');
+    Route::delete('subjects/{id}', [SubjectController::class, 'destroy'])->whereNumber('id');
+});

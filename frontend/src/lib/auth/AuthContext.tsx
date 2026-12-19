@@ -1,22 +1,112 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
-import { api } from '@/lib/api/client';
+import { authService } from '@/lib/api/auth';
+import { tokenStorage } from '@/lib/api/client';
+import { parseApiError } from '@/lib/api/errors';
+import type { User } from '@/types';
 
-interface User {
-  id: number;
-  name: string;
-  email: string;
-  role: string;
+/**
+ * Roles allowed into the admin console. `admin` is accepted as an alias.
+ * The officer roles are included because the API grants them sections of
+ * the console (admissions_officer: admissions + documents;
+ * finance_officer: fees/payments/refunds); section access is filtered by
+ * ADMIN_SECTION_ROLES below and every endpoint remains guarded server-side.
+ * The admin dashboard endpoint is super_admin/school_admin only, so
+ * officers land on their first granted section, not /admin.
+ */
+export const ADMIN_ROLES = [
+  'super_admin',
+  'school_admin',
+  'admissions_officer',
+  'finance_officer',
+  'admin',
+] as const;
+
+/** Roles with unrestricted admin-console access. */
+export const FULL_ADMIN_ROLES = ['super_admin', 'school_admin', 'admin'] as const;
+
+/**
+ * Which roles may open each admin section, mirroring the backend route
+ * guards (the backend feature route files). Sections not listed here
+ * are full-admin only.
+ */
+export const ADMIN_SECTION_ROLES: Record<string, readonly string[]> = {
+  '/admin/admissions': [...FULL_ADMIN_ROLES, 'admissions_officer'],
+  '/admin/documents': [...FULL_ADMIN_ROLES, 'admissions_officer'],
+  '/admin/fees': [...FULL_ADMIN_ROLES, 'finance_officer'],
+  '/admin/payments': [...FULL_ADMIN_ROLES, 'finance_officer'],
+  '/admin/refunds': [...FULL_ADMIN_ROLES, 'finance_officer'],
+};
+
+export function isAdminRole(role: string | undefined | null): boolean {
+  return !!role && (ADMIN_ROLES as readonly string[]).includes(role);
+}
+
+export function isTeacherRole(role: string | undefined | null): boolean {
+  return role === 'teacher';
+}
+
+/** True when the role may open this admin path (exact section or below). */
+export function canAccessAdminPath(
+  role: string | undefined | null,
+  pathname: string
+): boolean {
+  if (!isAdminRole(role)) return false;
+  const section = Object.keys(ADMIN_SECTION_ROLES).find(
+    (href) => pathname === href || pathname.startsWith(`${href}/`)
+  );
+  if (section) return ADMIN_SECTION_ROLES[section].includes(role as string);
+  // Dashboard and every other section: full admins only.
+  return (FULL_ADMIN_ROLES as readonly string[]).includes(role as string);
+}
+
+/**
+ * Portal home for a role. Officers land on their first granted section
+ * (the dashboard API denies them); students have no portal yet and land
+ * on an explanatory page; unknown roles land on the public home rather
+ * than inside someone else's portal.
+ */
+export function homePathForRole(role: string | undefined | null): string {
+  switch (role) {
+    case 'super_admin':
+    case 'school_admin':
+    case 'admin':
+      return '/admin';
+    case 'admissions_officer':
+      return '/admin/admissions';
+    case 'finance_officer':
+      return '/admin/fees';
+    case 'teacher':
+      return '/teacher';
+    case 'parent':
+      return '/parent';
+    case 'student':
+      return '/student';
+    default:
+      return '/';
+  }
+}
+
+export interface AuthResult {
+  success: boolean;
+  message?: string;
+  /** HTTP status on failure (e.g. 403 = email not verified, 422 = validation). */
+  status?: number;
+  /** Machine-readable backend code (e.g. ACCOUNT_DISABLED, EMAIL_NOT_VERIFIED). */
+  code?: string;
+  fieldErrors?: Record<string, string>;
+  user?: User;
 }
 
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  hasRole: (roles: readonly string[]) => boolean;
+  login: (email: string, password: string, remember?: boolean) => Promise<AuthResult>;
   logout: () => Promise<void>;
-  register: (data: { name: string; email: string; password: string; password_confirmation: string }) => Promise<{ success: boolean; message?: string }>;
+  register: (data: { name: string; email: string; password: string; password_confirmation: string }) => Promise<AuthResult>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -28,17 +118,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Check for existing session on mount
   useEffect(() => {
     const checkAuth = async () => {
-      const token = sessionStorage.getItem('auth_token');
-      if (!token) {
+      if (!tokenStorage.get()) {
         setIsLoading(false);
         return;
       }
 
       try {
-        const response = await api.get('/auth/me');
-        setUser(response.data.user);
+        const { user: currentUser } = await authService.me();
+        setUser(currentUser ?? null);
+        if (!currentUser) tokenStorage.clear();
       } catch {
-        sessionStorage.removeItem('auth_token');
+        tokenStorage.clear();
       } finally {
         setIsLoading(false);
       }
@@ -47,45 +137,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     checkAuth();
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, remember = false): Promise<AuthResult> => {
     try {
-      const response = await api.post('/auth/login', { email, password });
-      const { token, user } = response.data;
-      sessionStorage.setItem('auth_token', token);
-      setUser(user);
-      return { success: true };
+      const data = await authService.login(email, password);
+      if (!data.token || !data.user) {
+        return { success: false, message: data.message || 'Login failed. Please try again.' };
+      }
+      tokenStorage.set(data.token, remember);
+      setUser(data.user);
+      return { success: true, user: data.user };
     } catch (error: unknown) {
-      const axiosError = error as { response?: { data?: { message?: string } } };
-      return {
-        success: false,
-        message: axiosError.response?.data?.message || 'Login failed.',
-      };
+      const { message, status, code, fieldErrors } = parseApiError(error, 'Login failed. Please try again.');
+      return { success: false, message, status, code, fieldErrors };
     }
   }, []);
 
   const logout = useCallback(async () => {
     try {
-      await api.post('/auth/logout');
+      await authService.logout();
     } catch {
-      // Ignore errors
+      // Ignore errors — local session is cleared regardless.
     } finally {
-      sessionStorage.removeItem('auth_token');
+      tokenStorage.clear();
       setUser(null);
     }
   }, []);
 
-  const register = useCallback(async (data: { name: string; email: string; password: string; password_confirmation: string }) => {
+  const register = useCallback(async (data: { name: string; email: string; password: string; password_confirmation: string }): Promise<AuthResult> => {
     try {
-      await api.post('/auth/register', data);
-      return { success: true };
+      const response = await authService.register(data);
+      return { success: true, message: response.message };
     } catch (error: unknown) {
-      const axiosError = error as { response?: { data?: { message?: string } } };
-      return {
-        success: false,
-        message: axiosError.response?.data?.message || 'Registration failed.',
-      };
+      const { message, status, code, fieldErrors } = parseApiError(error, 'Registration failed. Please try again.');
+      return { success: false, message, status, code, fieldErrors };
     }
   }, []);
+
+  const hasRole = useCallback(
+    (roles: readonly string[]) => !!user && roles.includes(user.role),
+    [user]
+  );
 
   return (
     <AuthContext.Provider
@@ -93,6 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isLoading,
         isAuthenticated: !!user,
+        hasRole,
         login,
         logout,
         register,

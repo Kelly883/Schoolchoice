@@ -1,9 +1,13 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils/cn';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { ProtectedRoute } from '@/lib/auth/ProtectedRoute';
+import { settingsService, type SchoolSettings } from '@/lib/api/settings';
+import { useMobileDrawer } from './useMobileDrawer';
 
 const parentNav = [
   { name: 'Dashboard', href: '/parent', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
@@ -23,30 +27,160 @@ const parentNav = [
 export function ParentLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { logout } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const drawerRef = useMobileDrawer(menuOpen, () => setMenuOpen(false));
+  const [school, setSchool] = useState<SchoolSettings | null>(null);
+
+  // School profile from Settings (name in the header, contact details in
+  // the sidebar/drawer). Falls back to a generic name if unavailable or unconfigured.
+  useEffect(() => {
+    let cancelled = false;
+    settingsService
+      .school()
+      .then((settings) => {
+        if (!cancelled) setSchool(settings);
+      })
+      .catch(() => {
+        /* keep the fallback name */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const schoolName =
+    school?.school_name && school.school_name !== 'SchoolName'
+      ? school.school_name
+      : 'Our School';
+  const schoolInitial = schoolName.charAt(0).toUpperCase() || 'S';
+  const contactLines = [school?.contact_email, school?.contact_phone, school?.address].filter(
+    Boolean
+  ) as string[];
+
+  const navList = (
+    <ul className="space-y-1">
+      {parentNav.map((item) => (
+        <li key={item.name}>
+          <Link
+            href={item.href}
+            onClick={() => setMenuOpen(false)}
+            aria-current={pathname === item.href ? 'page' : undefined}
+            className={cn(
+              'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
+              pathname === item.href
+                ? 'bg-primary-50 text-primary-700'
+                : 'text-neutral-600 hover:bg-neutral-100'
+            )}
+          >
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d={item.icon} />
+            </svg>
+            {item.name}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+
+  const contactBlock = contactLines.length > 0 && (
+    <div className="px-6 py-3 border-t border-neutral-200 text-xs text-neutral-500 space-y-1">
+      {contactLines.map((line) => (
+        <div key={line} className="break-words">
+          {line}
+        </div>
+      ))}
+    </div>
+  );
+
+  const signOut = (
+    <div className="p-4 border-t border-neutral-200">
+      <button
+        onClick={logout}
+        className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-neutral-600 hover:bg-neutral-100 w-full"
+      >
+        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={1.5}
+            d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3 3v-1a3 3 0 013-3h4a3 3 0 013 3v1"
+          />
+        </svg>
+        Sign Out
+      </button>
+    </div>
+  );
+
+  const brand = (
+    <Link href="/parent" onClick={() => setMenuOpen(false)} className="flex items-center gap-2 min-w-0">
+      <div className="w-8 h-8 shrink-0 bg-primary-600 rounded-lg flex items-center justify-center">
+        <span className="text-white font-bold">{schoolInitial}</span>
+      </div>
+      <span className="font-display font-bold text-lg text-neutral-900 truncate">{schoolName}</span>
+    </Link>
+  );
 
   return (
-    <div className="min-h-screen bg-neutral-50 flex">
-      {/* Sidebar - Desktop */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-white border-r border-neutral-200">
-        <div className="h-16 flex items-center px-6 border-b border-neutral-200">
-          <Link href="/parent" className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center">
-              <span className="text-white font-bold">S</span>
+    <ProtectedRoute allowedRoles={['parent']}>
+      <div className="min-h-screen bg-neutral-50 flex">
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
+        {/* Sidebar - Desktop */}
+        <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-white border-r border-neutral-200">
+          <div className="h-16 flex items-center px-6 border-b border-neutral-200">{brand}</div>
+          <nav className="flex-1 overflow-y-auto py-4 px-3">{navList}</nav>
+          {contactBlock}
+          {signOut}
+        </aside>
+
+        {/* Main content */}
+        <div className="flex-1 flex flex-col min-w-0">
+          {/* Mobile header */}
+          <header className="lg:hidden bg-white border-b border-neutral-200 h-16 flex items-center justify-between px-4">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                onClick={() => setMenuOpen(true)}
+                className="text-neutral-600 hover:text-neutral-900 p-1 shrink-0"
+                aria-label="Open menu"
+                aria-expanded={menuOpen}
+                aria-controls="portal-drawer"
+              >
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+              {brand}
             </div>
-            <span className="font-display font-bold text-lg text-neutral-900">SchoolName</span>
-          </Link>
-        </div>
-        <nav className="flex-1 overflow-y-auto py-4 px-3">
-          <ul className="space-y-1">
-            {parentNav.map((item) => (
-              <li key={item.name}>
+            <button
+              onClick={logout}
+              className="text-neutral-600 hover:text-neutral-900 shrink-0"
+              aria-label="Sign out"
+            >
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={1.5}
+                  d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3 3v-1a3 3 0 013-3h4a3 3 0 013 3v1"
+                />
+              </svg>
+            </button>
+          </header>
+
+          {/* Page content */}
+          <main id="main-content" tabIndex={-1} className="flex-1 p-4 lg:p-8 overflow-y-auto">{children}</main>
+
+          {/* Mobile bottom nav: first sections + More opens the full drawer */}
+          <nav className="lg:hidden bg-white border-t border-neutral-200 px-2 py-2">
+            <div className="flex justify-around">
+              {parentNav.slice(0, 4).map((item) => (
                 <Link
+                  key={item.name}
                   href={item.href}
                   className={cn(
-                    'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-                    pathname === item.href
-                      ? 'bg-primary-50 text-primary-700'
-                      : 'text-neutral-600 hover:bg-neutral-100'
+                    'flex flex-col items-center gap-1 px-2 py-1 rounded-lg text-xs',
+                    pathname === item.href ? 'text-primary-600' : 'text-neutral-500'
                   )}
                 >
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -54,70 +188,59 @@ export function ParentLayout({ children }: { children: React.ReactNode }) {
                   </svg>
                   {item.name}
                 </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <div className="p-4 border-t border-neutral-200">
-          <button
-            onClick={logout}
-            className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-neutral-600 hover:bg-neutral-100 w-full"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-            </svg>
-            Sign Out
-          </button>
-        </div>
-      </aside>
-
-      {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Mobile header */}
-        <header className="lg:hidden bg-white border-b border-neutral-200 h-16 flex items-center justify-between px-4">
-          <Link href="/parent" className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center">
-              <span className="text-white font-bold">S</span>
-            </div>
-            <span className="font-display font-bold text-lg text-neutral-900">SchoolName</span>
-          </Link>
-          <button
-            onClick={logout}
-            className="text-neutral-600 hover:text-neutral-900"
-            aria-label="Sign out"
-          >
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-            </svg>
-          </button>
-        </header>
-
-        {/* Page content */}
-        <main className="flex-1 p-4 lg:p-8 overflow-y-auto">
-          {children}
-        </main>
-
-        {/* Mobile bottom nav */}
-        <nav className="lg:hidden bg-white border-t border-neutral-200 px-2 py-2">
-          <div className="flex justify-around">
-            {parentNav.slice(0, 5).map((item) => (
-              <Link
-                key={item.name}
-                href={item.href}
-                className={cn(
-                  'flex flex-col items-center gap-1 px-2 py-1 rounded-lg text-xs',
-                  pathname === item.href ? 'text-primary-600' : 'text-neutral-500'
-                )}
+              ))}
+              <button
+                onClick={() => setMenuOpen(true)}
+                className="flex flex-col items-center gap-1 px-2 py-1 rounded-lg text-xs text-neutral-500"
+                aria-label="Open full menu"
+                aria-expanded={menuOpen}
+                aria-controls="portal-drawer"
               >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d={item.icon} />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
-                {item.name}
-              </Link>
-            ))}
+                More
+              </button>
+            </div>
+          </nav>
+        </div>
+
+        {/* Mobile drawer — every section reachable on small screens */}
+        {menuOpen && (
+          <div className="lg:hidden fixed inset-0 z-50">
+            <div
+              className="absolute inset-0 bg-black/40"
+              onClick={() => setMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <div
+              ref={drawerRef}
+              tabIndex={-1}
+              id="portal-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menu"
+              className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-white shadow-xl flex flex-col"
+            >
+              <div className="h-16 flex items-center justify-between px-4 border-b border-neutral-200">
+                {brand}
+                <button
+                  onClick={() => setMenuOpen(false)}
+                  className="text-neutral-600 hover:text-neutral-900 p-1 shrink-0"
+                  aria-label="Close menu"
+                >
+                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+              <nav className="flex-1 overflow-y-auto py-4 px-3">{navList}</nav>
+              {contactBlock}
+              {signOut}
+            </div>
           </div>
-        </nav>
+        )}
       </div>
-    </div>
+    </ProtectedRoute>
   );
 }

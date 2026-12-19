@@ -8,6 +8,15 @@ return [
             'root' => storage_path('app'),
             'throw' => false,
         ],
+        // Private documents (children's admissions/portal files). Root is
+        // outside the public disk and has no URL: files are only ever
+        // served through authenticated download endpoints.
+        'private' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private'),
+            'visibility' => 'private',
+            'throw' => false,
+        ],
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

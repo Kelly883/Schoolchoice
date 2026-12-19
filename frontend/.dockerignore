@@ -1,0 +1,27 @@
+node_modules
+.next
+out
+build
+dist
+
+# Never bake local env files into the image; NEXT_PUBLIC_* / API_BASE_URL
+# arrive as build args.
+.env
+.env.*
+!.env.example
+
+tests
+playwright-report
+test-results
+.playwright
+coverage
+*.tsbuildinfo
+next-env.d.ts
+.git
+.github
+.idea
+.vscode
+*.log
+AGENTS.md
+CLAUDE.md
+DESIGN.md

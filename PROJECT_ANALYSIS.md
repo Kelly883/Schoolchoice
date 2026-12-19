@@ -382,7 +382,7 @@ The `RouteServiceProvider` loads `routes/api.php`, which is broken. Even if fixe
 
 ### Seed Data (`database/schema.sql` and `DatabaseSeeder.php`)
 - 7 roles: super_admin, school_admin, admissions_officer, finance_officer, teacher, parent, student
-- Default super admin: `admin@schoolname.edu` / `password123`
+- Super admin: created only from `ADMIN_EMAIL`/`ADMIN_PASSWORD` env at seed time (no default credential; the previously shipped one was removed in the foundation pass)
 - Default academic session: 2025/2026
 - 3 terms: First, Second, Third
 - 14 classes: Nursery 1–2, Primary 1–6, JSS 1–3, SSS 1–3

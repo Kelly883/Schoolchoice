@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Hash;
 
 class AuthTest extends TestCase
 {
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function user_can_login_with_valid_credentials(): void
     {
         $user = User::create([
@@ -28,7 +28,7 @@ class AuthTest extends TestCase
         $response->assertJsonStructure(['success', 'token', 'user']);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function user_cannot_login_with_invalid_credentials(): void
     {
         $response = $this->postJson('/api/v1/auth/login', [
@@ -39,7 +39,7 @@ class AuthTest extends TestCase
         $response->assertUnauthorized();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function user_can_register(): void
     {
         $response = $this->postJson('/api/v1/auth/register', [
@@ -53,7 +53,7 @@ class AuthTest extends TestCase
         $this->assertDatabaseHas('users', ['email' => 'new@example.com']);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function user_can_logout(): void
     {
         $user = User::factory()->create();
@@ -66,7 +66,7 @@ class AuthTest extends TestCase
         $this->assertDatabaseMissing('sessions', ['user_id' => $user->id]);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function authenticated_user_can_access_me(): void
     {
         $user = User::factory()->create();
@@ -79,14 +79,14 @@ class AuthTest extends TestCase
         $response->assertJson(['user' => ['id' => $user->id]]);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function unauthenticated_user_cannot_access_protected_route(): void
     {
         $response = $this->getJson('/api/v1/auth/me');
         $response->assertUnauthorized();
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function session_expires_after_idle_timeout(): void
     {
         $user = User::factory()->create();

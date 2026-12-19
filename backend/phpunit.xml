@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <!-- Test-only key so a fresh clone can run the suite with no .env. -->
+        <env name="APP_KEY" value="base64:c2Nob29sY2hvaWNlLXRlc3Qtb25seS1rZXktMzJieXQ=" force="true"/>
+        <env name="APP_DEBUG" value="true" force="true"/>
+        <env name="FRONTEND_URL" value="http://localhost:3000" force="true"/>
+        <env name="DB_CONNECTION" value="sqlite" force="true"/>
+        <env name="DB_DATABASE" value=":memory:" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <!-- No seeded admin in tests unless a test sets these itself. -->
+        <env name="ADMIN_EMAIL" value="" force="true"/>
+        <env name="ADMIN_PASSWORD" value="" force="true"/>
+        <env name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <env name="PAYSTACK_SECRET_KEY" value="sk_test_phpunit" force="true"/>
+        <env name="FLUTTERWAVE_SECRET_KEY" value="FLWSECK_TEST-phpunit" force="true"/>
+        <env name="FLUTTERWAVE_WEBHOOK_SECRET_HASH" value="flw-webhook-hash-phpunit" force="true"/>
+        <!-- Refunds default OFF in production (config/refunds.php).
+             The suite exercises the enabled path against faked
+             gateways; RefundGateTest overrides this to verify the
+             disabled behaviour and the config default. -->
+        <env name="REFUNDS_ENABLED" value="true" force="true"/>
+    </php>
+</phpunit>

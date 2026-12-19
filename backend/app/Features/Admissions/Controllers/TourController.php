@@ -49,12 +49,14 @@ class TourController extends Controller
     {
         $validated = $request->validate([
             'parent_name' => 'required|string|max:255',
-            'email' => 'required|email',
+            'email' => 'required|email|max:255',
             'phone' => 'required|string|max:20',
             'preferred_date' => 'required|date',
-            'preferred_time' => 'nullable|string',
-            'notes' => 'nullable|string',
+            'preferred_time' => 'nullable|string|max:50',
+            'notes' => 'nullable|string|max:2000',
         ]);
+
+        $validated['email'] = strtolower(trim($validated['email']));
 
         // Check for double-booking
         $existing = SchoolTour::where('email', $validated['email'])
@@ -97,7 +99,7 @@ class TourController extends Controller
 
         $validated = $request->validate([
             'status' => 'sometimes|in:pending,confirmed,completed,cancelled',
-            'notes' => 'nullable|string',
+            'notes' => 'nullable|string|max:2000',
         ]);
 
         $tour->update($validated);

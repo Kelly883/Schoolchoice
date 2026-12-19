@@ -1,5 +1,14 @@
 # School Digital Platform — Phase 2: Architecture
 
+> **Status note (foundation + auth pass, 2026-12-19):** This document is the
+> phase-2 design record; the baseline table below is historical. Since then:
+> authentication is complete end to end (email verification, password reset,
+> frontend wired to the API), migrations are PostgreSQL-16-safe and seeders
+> idempotent with env-only admin creation, rate limiting and security
+> headers are registered, and CI exists. Portal features and payments
+> hardening are still outstanding — the platform is not production-ready
+> overall. See README "Phase status" for the current honest state.
+
 **Status**: COMPLETE — verified against live codebase
 **Date**: 2026-09-20
 **Method**: Direct inspection + executed tests/builds/runtime probes
@@ -383,7 +392,7 @@ results ── belongsTo → student
 
 `DatabaseSeeder` + `schema.sql` provide:
 - 7 roles: `super_admin`, `school_admin`, `admissions_officer`, `finance_officer`, `teacher`, `parent`, `student`
-- Default super admin: `admin@schoolname.edu` / `password123`
+- Super admin: created only from `ADMIN_EMAIL`/`ADMIN_PASSWORD` env at seed time (no default credential; the previously shipped one was removed in the foundation pass)
 - 1 academic session: 2025/2026
 - 3 terms: First, Second, Third
 - 14 classes: Nursery 1–2, Primary 1–6, JSS 1–3, SSS 1–3

@@ -11,11 +11,19 @@ class LoginRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('email'))) {
+            $this->merge(['email' => strtolower(trim($this->input('email')))]);
+        }
+    }
+
     public function rules(): array
     {
         return [
             'email' => 'required|email',
-            'password' => 'required|string|min:8',
+            // No min on login: legacy passwords must still authenticate.
+            'password' => 'required|string|max:255',
         ];
     }
 }

@@ -1,5 +1,11 @@
-import { AuthLayout } from '@/components/layout';
+import { AuthLayout } from '@/components/layout/AuthLayout';
 import { LoginForm } from '@/features/auth/components/LoginForm';
+import { pageMetadata } from '@/lib/public-site';
+
+export const metadata = {
+  ...pageMetadata({ title: 'Sign In', description: 'Sign in to your parent or staff account.', path: '/login' }),
+  robots: { index: false, follow: false },
+};
 
 export default function LoginPage() {
   return (

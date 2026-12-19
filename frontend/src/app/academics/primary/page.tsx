@@ -1,5 +1,12 @@
-import { PublicLayout } from '@/components/layout';
+import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { pageMetadata } from '@/lib/public-site';
+
+export const metadata = pageMetadata({
+  title: 'Primary School',
+  description: 'Primary education for ages 6-11, building literacy, numeracy and confidence.',
+  path: '/academics/primary',
+});
 
 export default function PrimaryPage() {
   const subjects = [
@@ -10,7 +17,7 @@ export default function PrimaryPage() {
     'Christian/Moral Education',
     'Creative Arts',
     'Physical Education',
-    'English Language',
+    'ICT / Computer Studies',
   ];
 
   const keyStages = [
@@ -40,7 +47,7 @@ export default function PrimaryPage() {
         />
 
         <div className="mb-12">
-          <h3 className="text-2xl font-bold text-neutral-900 mb-6">Our Approach</h3>
+          <h2 className="text-2xl font-bold text-neutral-900 mb-6">Our Approach</h2>
           <div className="card card-padded">
             <p className="text-lg text-neutral-600 leading-relaxed">
               Our Primary School program (ages 6-11) provides a well-rounded education that balances academic rigor with creative expression. We use a combination of structured learning and experiential activities to develop confident, curious learners.
@@ -48,15 +55,15 @@ export default function PrimaryPage() {
 
             <div className="mt-6 grid md:grid-cols-3 gap-6">
               <div className="text-center p-4 bg-neutral-50 rounded-lg">
-                <h4 className="text-xl font-semibold text-neutral-900 mb-2">Small Classes</h4>
-                <p className="text-neutral-600">Low student-to-teacher ratios ensure personalized attention for every child.</p>
+                <h3 className="text-xl font-semibold text-neutral-900 mb-2">Individual Attention</h3>
+                <p className="text-neutral-600">Teachers know their pupils and give feedback that moves each child forward.</p>
               </div>
               <div className="text-center p-4 bg-neutral-50 rounded-lg">
-                <h4 className="text-xl font-semibold text-neutral-900 mb-2">Enrichment</h4>
-                <p className="text-neutral-600">Art, music, coding, and language clubs develop well-rounded personalities.</p>
+                <h3 className="text-xl font-semibold text-neutral-900 mb-2">Enrichment</h3>
+                <p className="text-neutral-600">Art, music, ICT and clubs develop well-rounded personalities.</p>
               </div>
               <div className="text-center p-4 bg-neutral-50 rounded-lg">
-                <h4 className="text-xl font-semibold text-neutral-900 mb-2">Assessment</h4>
+                <h3 className="text-xl font-semibold text-neutral-900 mb-2">Assessment</h3>
                 <p className="text-neutral-600">Regular formative assessments track progress and inform next steps.</p>
               </div>
             </div>
@@ -64,11 +71,11 @@ export default function PrimaryPage() {
         </div>
 
         <section className="mb-12">
-          <h3 className="text-2xl font-bold text-neutral-900 mb-6">Key Stages</h3>
+          <h2 className="text-2xl font-bold text-neutral-900 mb-6">Key Stages</h2>
           <div className="space-y-6">
             {keyStages.map((ks) => (
               <div key={ks.level} className="card card-padded">
-                <h4 className="text-xl font-semibold text-neutral-900 mb-2">{ks.level} ({ks.age})</h4>
+                <h3 className="text-xl font-semibold text-neutral-900 mb-2">{ks.level} ({ks.age})</h3>
                 <p className="text-neutral-600">{ks.description}</p>
               </div>
             ))}
@@ -76,7 +83,7 @@ export default function PrimaryPage() {
         </section>
 
         <section>
-          <h3 className="text-2xl font-bold text-neutral-900 mb-6">Core Subjects</h3>
+          <h2 className="text-2xl font-bold text-neutral-900 mb-6">Core Subjects</h2>
           <div className="card card-padded">
             <ul className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
               {subjects.map((subject) => (
