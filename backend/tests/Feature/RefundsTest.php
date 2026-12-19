@@ -705,8 +705,10 @@ class RefundsTest extends TestCase
             ->getJson('/api/v1/parent/refunds')->assertOk();
         $this->assertCount(1, $list->json('data'));
 
-        // Approval is still a separate explicit step.
-        $this->withHeaders($adminHeaders)
+        // Approval is a separate explicit step by a DIFFERENT admin
+        // (maker-checker: the requesting admin cannot approve).
+        $checker = User::factory()->create(['role' => 'school_admin']);
+        $this->withHeader('Authorization', 'Bearer ' . $this->createToken($checker))
             ->postJson("/api/v1/admin/refunds/{$refundId}/approve")
             ->assertOk()->assertJsonPath('data.status', 'processed');
         $this->assertSame('45000.00', (string) $invoice->fresh()->paid_amount);

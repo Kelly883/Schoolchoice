@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { LoginForm } from '@/features/auth/components/LoginForm';
 import { pageMetadata } from '@/lib/public-site';
@@ -14,7 +15,9 @@ export default function LoginPage() {
         <div className="card card-padded">
           <h1 className="text-2xl font-bold text-neutral-900 mb-2 text-center">Welcome Back</h1>
           <p className="text-neutral-600 text-center mb-6">Sign in to your account</p>
-          <LoginForm />
+          <Suspense fallback={null}>
+            <LoginForm />
+          </Suspense>
         </div>
       </div>
     </AuthLayout>

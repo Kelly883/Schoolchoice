@@ -133,7 +133,7 @@ class HealthController extends Controller
                 'limiter' => $limiter,
                 'storage' => $storage,
             ],
-            'version' => '1.0.0',
+            'version' => (string) config('app.version', 'dev'),
             'timestamp' => now()->toIso8601String(),
         ], $healthy ? 200 : 503);
     }

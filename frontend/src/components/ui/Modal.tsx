@@ -18,6 +18,15 @@ const FOCUSABLE =
 export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  // Latest onClose in a ref: call sites pass inline closures, so
+  // depending on onClose re-ran the focus-trap effect on every
+  // keystroke in a modal form — cleanup restored focus to the
+  // opener and initial-focus stole it back, making typing
+  // impossible. The effect now depends only on isOpen.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -37,7 +46,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== 'Tab') return;
@@ -74,7 +83,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
       // Restore focus to whatever opened the modal.
       previouslyFocused?.focus?.();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

@@ -469,7 +469,7 @@ class RemediationFixTest extends TestCase
         // Admin refund resolution returns the duplicate 50k.
         $this->withHeaders($this->adminHeaders())
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'refund', 'reason' => 'Duplicate superseded charge.',
+                'action' => 'refund', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'), 'reason' => 'Duplicate superseded charge.',
             ])->assertOk()
             ->assertJsonPath('data.status', 'resolved_refund')
             ->assertJsonPath('data.refund.amount', '50000.00');

@@ -11,13 +11,18 @@ Route::prefix('admissions')->group(function () {
     // application number + tracking token and/or applicant email.
     Route::post('applications', [ApplicationController::class, 'store'])
         ->middleware('throttle:public-submit');
-    Route::get('applications/track', [ApplicationController::class, 'track'])
+    // POST (not GET): tracking token/email are credentials and must
+    // never travel in a query string (logs, history, referers).
+    Route::post('applications/track', [ApplicationController::class, 'track'])
         ->middleware('throttle:application-track');
+    Route::get('class-options', [ApplicationController::class, 'classOptions']);
+    Route::post('applications/documents', [ApplicationController::class, 'uploadDocumentPublic'])
+        ->middleware(['throttle:application-track', 'throttle:upload']);
     Route::post('applications/fee/pay', [ApplicationController::class, 'payFee'])
         ->middleware(['throttle:application-track', 'throttle:payment-initialize']);
     Route::post('applications/fee/verify', [ApplicationController::class, 'verifyFee'])
         ->middleware(['throttle:application-track', 'throttle:payment-verify']);
-    Route::get('applications/letter', [ApplicationController::class, 'letterPublic'])
+    Route::post('applications/letter', [ApplicationController::class, 'letterPublic'])
         ->middleware('throttle:application-track');
     Route::post('tours', [TourController::class, 'store'])
         ->middleware('throttle:public-submit');
@@ -29,12 +34,14 @@ Route::prefix('admissions')->group(function () {
         Route::get('applications/export', [ApplicationController::class, 'export']);
         Route::get('applications/{id}', [ApplicationController::class, 'show'])->whereNumber('id');
         Route::patch('applications/{id}', [ApplicationController::class, 'update'])->whereNumber('id');
-        Route::post('applications/{id}/documents', [ApplicationController::class, 'uploadDocument'])->whereNumber('id');
+        Route::post('applications/{id}/documents', [ApplicationController::class, 'uploadDocument'])->whereNumber('id')
+            ->middleware('throttle:upload');
         Route::get('applications/{id}/documents', [ApplicationController::class, 'documents'])->whereNumber('id');
         Route::patch('applications/{id}/status', [ApplicationController::class, 'updateStatus'])->whereNumber('id');
         Route::get('applications/{id}/letter', [ApplicationController::class, 'letterAdmin'])->whereNumber('id');
         Route::post('applications/{id}/convert', [ApplicationController::class, 'convert'])->whereNumber('id');
-        Route::post('applications/{id}/message', [ApplicationController::class, 'message'])->whereNumber('id');
+        Route::post('applications/{id}/message', [ApplicationController::class, 'message'])->whereNumber('id')
+            ->middleware('throttle:applicant-message');
         Route::get('applications/{id}/communications', [ApplicationController::class, 'communications'])->whereNumber('id');
         Route::post('applications/{id}/schedule', [ScheduleController::class, 'assign'])->whereNumber('id');
 

@@ -47,6 +47,9 @@ export function PublicHeader({ schoolName }: { schoolName: string }) {
 
           {/* Desktop CTA */}
           <div className="hidden lg:flex items-center gap-3">
+            <Link href="/login" className="nav-link text-sm">
+              Sign in
+            </Link>
             <Link href="/admissions/apply" className="btn-primary btn-sm">
               Apply Now
             </Link>
@@ -89,6 +92,13 @@ export function PublicHeader({ schoolName }: { schoolName: string }) {
                 </Link>
               ))}
               <div className="flex gap-2 mt-4 pt-4 border-t border-neutral-200">
+                <Link
+                  href="/login"
+                  className="btn-outline btn-sm flex-1"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  Sign in
+                </Link>
                 <Link href="/admissions/apply" className="btn-primary btn-sm flex-1">
                   Apply Now
                 </Link>

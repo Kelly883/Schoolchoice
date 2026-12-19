@@ -2,6 +2,7 @@
 
 namespace App\Features\Fees\Controllers;
 
+use App\Support\AuditsActions;
 use App\Features\Payments\Services\PaymentPresenter;
 use App\Http\Controllers\Controller;
 use App\Models\FeeStructure;
@@ -11,6 +12,8 @@ use Illuminate\Http\Request;
 
 class InvoiceController extends Controller
 {
+    use AuditsActions;
+
     /**
      * Admin invoice list (?status, ?student_id), paginated, with
      * student summary and outstanding balance.
@@ -65,6 +68,12 @@ class InvoiceController extends Controller
             'paid_amount' => 0,
         ]);
 
+        $this->auditAction($request, 'invoice.created', $invoice, null, [
+            'student_id' => $invoice->student_id,
+            'fee_structure_id' => $invoice->fee_structure_id,
+            'amount' => (string) $invoice->amount,
+            'due_date' => $invoice->due_date?->toDateString(),
+        ]);
         $invoice->load(['student', 'feeStructure']);
 
         return response()->json([

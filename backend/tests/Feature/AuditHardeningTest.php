@@ -568,16 +568,20 @@ class AuditHardeningTest extends TestCase
         $schoolAdmin = User::factory()->create(['role' => 'school_admin']);
         $schoolHeaders = ['Authorization' => 'Bearer ' . $this->createToken($schoolAdmin)];
 
-        // Two active super admins: disabling one is allowed...
+        // A school_admin can never disable a super_admin (final audit).
         $this->withHeaders($schoolHeaders)
+            ->postJson("/api/v1/admin/users/{$otherSuper->id}/disable")
+            ->assertForbidden();
+
+        // Two active super admins: a super_admin disabling one is allowed...
+        $this->withHeaders($headers)
             ->postJson("/api/v1/admin/users/{$otherSuper->id}/disable")
             ->assertOk();
 
-        // ...but the last remaining active super admin is protected.
-        $this->withHeaders($schoolHeaders)
-            ->postJson("/api/v1/admin/users/{$super->id}/disable")
-            ->assertStatus(422);
-        $this->assertSame('active', $super->fresh()->status);
+        // The last-super-admin guard remains as defense in depth; via
+        // the API a super_admin actor always remains active, and a
+        // school_admin is forbidden above, so it cannot be reached
+        // by disabling the final super admin from outside.
     }
 
     #[\PHPUnit\Framework\Attributes\Test]

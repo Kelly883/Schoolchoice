@@ -401,7 +401,7 @@ class GatewayRefundLedgerTest extends TestCase
         // Adjust accounts it and attaches the entry, accounted.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust', 'reason' => 'Gateway confirms refund paid out.',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'), 'reason' => 'Gateway confirms refund paid out.',
             ])->assertOk()
             ->assertJsonPath('data.status', 'resolved_adjusted')
             ->assertJsonPath('data.refund.amount', '12000.00');

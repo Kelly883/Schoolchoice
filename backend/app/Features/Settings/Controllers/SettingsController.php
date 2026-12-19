@@ -53,6 +53,10 @@ class SettingsController extends Controller
             // Assignments module toggle (default on). Optional so
             // older clients that omit it preserve the stored value.
             'assignments_enabled' => 'sometimes|boolean',
+            // Storage quotas for authenticated uploads (MB; 0 =
+            // unlimited). Optional so older clients preserve them.
+            'storage_quota_mb_per_user' => 'sometimes|integer|min:0|max:1048576',
+            'storage_quota_mb_school' => 'sometimes|integer|min:0|max:1048576',
         ]);
 
         if (array_key_exists('whatsapp_number', $validated)) {
@@ -134,6 +138,8 @@ class SettingsController extends Controller
             'map_longitude' => $settings->map_longitude !== null ? (float) $settings->map_longitude : null,
             'map_embed_url' => $settings->mapEmbedUrl(),
             'map_link_url' => $settings->mapLinkUrl(),
+            'storage_quota_mb_per_user' => (int) ($settings->storage_quota_mb_per_user ?? 200),
+            'storage_quota_mb_school' => (int) ($settings->storage_quota_mb_school ?? 5120),
             'updated_at' => $settings->updated_at,
         ];
     }

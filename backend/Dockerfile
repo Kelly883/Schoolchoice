@@ -102,16 +102,18 @@ FROM base AS final
 
 # Production-safe defaults. Every value here can (and secrets must) be
 # overridden by the platform/compose environment at runtime.
-ENV APP_ENV=production \
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION} \
+    APP_ENV=production \
     APP_DEBUG=false \
     LOG_CHANNEL=stderr \
     LOG_LEVEL=warning \
     PORT=8080 \
     RUN_MIGRATIONS=false \
-    PHP_FPM_MAX_CHILDREN=20 \
-    PHP_FPM_START_SERVERS=4 \
-    PHP_FPM_MIN_SPARE_SERVERS=2 \
-    PHP_FPM_MAX_SPARE_SERVERS=6
+    PHP_FPM_MAX_CHILDREN=8 \
+    PHP_FPM_START_SERVERS=2 \
+    PHP_FPM_MIN_SPARE_SERVERS=1 \
+    PHP_FPM_MAX_SPARE_SERVERS=3
 
 COPY . .
 COPY --from=vendor /var/www/html/vendor ./vendor

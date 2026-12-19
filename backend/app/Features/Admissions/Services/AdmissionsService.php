@@ -35,6 +35,19 @@ use Illuminate\Support\Str;
  */
 class AdmissionsService
 {
+    /**
+     * Canonical grade ladder offered on the apply form when the
+     * school has not created class rows yet (or in addition to
+     * them). Stored as desired_class_name; conversion matches it
+     * back to a class row by name when one exists by then.
+     */
+    public const GRADE_OPTIONS = [
+        'Nursery 1', 'Nursery 2', 'Reception',
+        'Primary 1', 'Primary 2', 'Primary 3', 'Primary 4', 'Primary 5', 'Primary 6',
+        'JSS 1', 'JSS 2', 'JSS 3',
+        'SSS 1', 'SSS 2', 'SSS 3',
+    ];
+
     /** Statuses that require the application fee to be settled first. */
     public const FEE_GATED_STATUSES = [
         'under_review', 'exam_scheduled', 'interview_scheduled', 'approved',
@@ -179,6 +192,13 @@ class AdmissionsService
                 'name' => $application->desiredClass->name,
                 'section' => $application->desiredClass->section,
             ] : null,
+            'desired_class_name' => $application->desired_class_name,
+            // Documents the applicant has uploaded (metadata only;
+            // file_path is hidden on the model). Shown on the
+            // tracking page and in admin review alike.
+            'documents' => $application->relationLoaded('documents')
+                ? $application->documents->values()->all()
+                : $application->documents()->latest()->get()->values()->all(),
             'status' => $application->status,
             'decision' => $application->decision,
             'submitted_at' => $application->submitted_at?->toIso8601String(),
@@ -199,13 +219,13 @@ class AdmissionsService
                 'applicant_name' => $application->applicant_name,
                 'applicant_email' => $application->applicant_email,
                 'applicant_phone' => $application->applicant_phone,
+                'applicant_address' => $application->applicant_address,
+                'current_school' => $application->current_school,
+                'interested_subject' => $application->interested_subject,
                 'decision_notes' => $application->decision_notes,
                 'reviewed_by' => $application->reviewed_by,
                 'reviewed_at' => $application->reviewed_at?->toIso8601String(),
                 'converted_by' => $application->converted_by,
-                'documents' => $application->relationLoaded('documents')
-                    ? $application->documents->values()->all()
-                    : [],
                 'created_at' => $application->created_at?->toIso8601String(),
                 'updated_at' => $application->updated_at?->toIso8601String(),
             ];
@@ -419,9 +439,9 @@ class AdmissionsService
      *
      * @throws AdmissionsException 422 not approved / email belongs to a non-parent account
      */
-    public function convert(Application $application, User $admin, ?int $classId, bool $resendSetup = false): array
+    public function convert(Application $application, User $admin, ?int $classId, bool $resendSetup = false, ?string $studentEmail = null): array
     {
-        $result = DB::transaction(function () use ($application, $admin, $classId) {
+        $result = DB::transaction(function () use ($application, $admin, $classId, $studentEmail) {
             $locked = Application::whereKey($application->id)->lockForUpdate()->first() ?? $application;
 
             $existingStudent = Student::where('application_id', $locked->id)->first()
@@ -439,10 +459,19 @@ class AdmissionsService
                     ]);
                 }
 
+                $studentAccount = null;
+                if ($studentEmail) {
+                    $studentAccount = app(\App\Features\Students\Services\StudentAccountService::class)
+                        ->provision($existingStudent, $studentEmail);
+                    $existingStudent = $existingStudent->fresh();
+                }
+
                 return [
                     'student' => $existingStudent,
                     'parent' => $parent,
                     'user' => $user,
+                    'student_user' => $studentAccount['user'] ?? $existingStudent->user,
+                    'created_student_user' => $studentAccount['created'] ?? false,
                     'already_enrolled' => true,
                     'created_user' => false,
                     'application' => $locked->fresh(),
@@ -500,6 +529,16 @@ class AdmissionsService
             $firstName = $parts[0] ?? $locked->child_name;
             $lastName = count($parts) > 1 ? implode(' ', array_slice($parts, 1)) : $firstName;
             $effectiveClassId = $classId ?? $locked->desired_class_id;
+            if (!$effectiveClassId && $locked->desired_class_name) {
+                // The applicant chose a grade by name before class
+                // rows existed; adopt a same-named class if the
+                // school has created one since (section-less first).
+                $effectiveClassId = \App\Models\SchoolClass::query()
+                    ->whereRaw('LOWER(name) = ?', [strtolower(trim($locked->desired_class_name))])
+                    ->orderByRaw('CASE WHEN section IS NULL OR section = \'\' THEN 0 ELSE 1 END')
+                    ->orderBy('id')
+                    ->value('id');
+            }
             $class = $effectiveClassId ? \App\Models\SchoolClass::find($effectiveClassId) : null;
 
             $student = Student::create([
@@ -515,6 +554,15 @@ class AdmissionsService
                 'status' => 'active',
                 'academic_session_id' => $class?->academic_session_id,
             ]);
+
+            // Optional student login, provisioned/linked at
+            // conversion so students.user_id is set from day one.
+            $studentAccount = null;
+            if ($studentEmail) {
+                $studentAccount = app(\App\Features\Students\Services\StudentAccountService::class)
+                    ->provision($student, $studentEmail);
+                $student = $student->fresh();
+            }
 
             // Link the fee invoice/payment history to the new student
             // and parent so it appears in the parent portal.
@@ -547,6 +595,8 @@ class AdmissionsService
                 'student' => $student,
                 'parent' => $parent,
                 'user' => $user,
+                'student_user' => $studentAccount['user'] ?? null,
+                'created_student_user' => $studentAccount['created'] ?? false,
                 'already_enrolled' => false,
                 'created_user' => $createdUser,
                 'application' => $locked->fresh(),
@@ -575,10 +625,17 @@ class AdmissionsService
             $setupSent = true;
         }
 
+        $studentUser = $result['student_user'] ?? null;
+        if ($studentUser && (($result['created_student_user'] ?? false) || $resendSetup)) {
+            app(AuthService::class)->sendAccountSetupEmails($studentUser);
+            $setupSent = true;
+        }
+
         return [
             'student' => $result['student'],
             'parent' => $result['parent'],
             'user' => $result['user'],
+            'student_user' => $studentUser,
             'already_enrolled' => $result['already_enrolled'],
             'setup_email_sent' => $setupSent,
             'application' => $result['application'],
@@ -618,7 +675,7 @@ class AdmissionsService
             : '';
         $className = $application->desiredClass
             ? trim($application->desiredClass->name . ' ' . ($application->desiredClass->section ?? ''))
-            : 'To be confirmed by the school office';
+            : ($application->desired_class_name ?: 'To be confirmed by the school office');
         $body = trim((string) ($settings->admission_letter_body ?? ''));
         if ($body === '') {
             $body = "We are pleased to offer {$application->child_name} a place at {$settings->school_name}. "

@@ -5,17 +5,22 @@ admissions, parent portal, admin portal, teacher portal, student portal,
 assignments/submissions, and payments
 (including refunds).
 
-> **Status: feature-complete locally, not yet deployed; audit fix pass
-> in progress.** Foundation/auth, payments + refunds,
+> **Status: feature-complete, PRD set pushed to remote main
+> (`a74fe90`); final-audit P0/P1 fixes local-only pending owner
+> review; not yet deployed.** Foundation/auth, payments + refunds,
 > admin/parent/teacher/student portals, assignments (teacher publish/grade,
 student submit, parent read-only; `assignments_enabled` settings toggle,
 default on), public content, and deploy
 > configuration (Docker, Compose, Render blueprint, backup/restore
 > scripts) are built and test-covered. An independent
-> production-readiness audit found P0/P1 issues (container startup,
-> backups, dependency advisories, security items) that are being
-> fixed and re-verified — this is **not** production-ready yet.
-> Before live use: finish the audit fixes, run the gateway sandbox
+> production-readiness audit found P0/P1 issues (modal focus trap,
+> admissions data loss, applicant documents, upload timeouts,
+> notifications, tracking credentials in query strings, refund
+> maker-checker, authenticated-upload abuse bounds, student-account
+> linking, backup encryption, container sizing) — fixes are built
+> and test-covered locally but **not yet pushed**, and this is
+> **not** production-ready yet.
+> Before live use: push the audit fixes + CI workflow, run the gateway sandbox
 > flows with test keys, set production secrets/mail, replace template
 > legal text and demo content with the school's own, resolve the
 > git-history credential decision (DEPLOYMENT.md), and complete a

@@ -48,7 +48,25 @@ mkdir -p \
 if [ "$(id -u)" = "0" ]; then
     # A freshly mounted named volume / Render disk may be root-owned.
     # Deliberately NOT public/: app code stays root-owned/read-only.
-    chown -R www-data:www-data storage bootstrap/cache
+    # Recursive chown on every boot is slow on a large storage
+    # volume, so only do it when ownership is actually wrong:
+    # marker file present AND the top-level dirs already owned by
+    # www-data means a previous boot fixed the tree.
+    need_chown=false
+    if [ ! -f storage/.ownership-ok ]; then
+        need_chown=true
+    else
+        for dir in storage storage/app storage/app/private bootstrap/cache; do
+            if [ "$(stat -c %U "$dir" 2>/dev/null || echo unknown)" != "www-data" ]; then
+                need_chown=true
+            fi
+        done
+    fi
+    if [ "$need_chown" = "true" ]; then
+        chown -R www-data:www-data storage bootstrap/cache
+        touch storage/.ownership-ok
+        chown www-data:www-data storage/.ownership-ok
+    fi
 fi
 
 # Render the nginx server block for the runtime port (web role only;

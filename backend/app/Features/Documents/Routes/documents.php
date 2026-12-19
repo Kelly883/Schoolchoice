@@ -11,7 +11,7 @@ Route::prefix('admin')
     ->middleware(['bearer', 'role:super_admin,school_admin,admissions_officer'])
     ->group(function () {
         Route::get('documents', [DocumentController::class, 'adminIndex']);
-        Route::post('documents', [DocumentController::class, 'adminStore']);
+        Route::post('documents', [DocumentController::class, 'adminStore'])->middleware('throttle:upload');
         Route::get('documents/{id}/download', [DocumentController::class, 'adminDownload'])
             ->whereNumber('id');
         Route::delete('documents/{id}', [DocumentController::class, 'adminDestroy'])
@@ -26,7 +26,7 @@ Route::prefix('parent')
     ->middleware(['bearer', 'role:parent'])
     ->group(function () {
         Route::get('documents', [DocumentController::class, 'parentIndex']);
-        Route::post('documents', [DocumentController::class, 'parentStore']);
+        Route::post('documents', [DocumentController::class, 'parentStore'])->middleware('throttle:upload');
         Route::get('documents/{id}/download', [DocumentController::class, 'parentDownload'])
             ->whereNumber('id');
         Route::delete('documents/{id}', [DocumentController::class, 'parentDestroy'])

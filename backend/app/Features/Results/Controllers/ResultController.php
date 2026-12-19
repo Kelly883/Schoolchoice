@@ -2,6 +2,7 @@
 
 namespace App\Features\Results\Controllers;
 
+use App\Support\AuditsActions;
 use App\Features\Students\Services\PeoplePresenter;
 use App\Http\Controllers\Controller;
 use App\Models\Result;
@@ -27,6 +28,8 @@ use Illuminate\Validation\ValidationException;
  */
 class ResultController extends Controller
 {
+    use AuditsActions;
+
     public function index(Request $request): JsonResponse
     {
         $query = Result::with(['student', 'subject', 'term'])
@@ -183,6 +186,11 @@ class ResultController extends Controller
                 'published_at' => now(),
                 'published_by' => $request->user()->id,
             ]);
+            $this->auditAction($request, 'result.published', $result, null, [
+                'student_id' => $result->student_id,
+                'subject_id' => $result->subject_id,
+                'term_id' => $result->term_id,
+            ]);
         }
         $result->load(['student', 'subject', 'term']);
 
@@ -192,7 +200,7 @@ class ResultController extends Controller
         ]);
     }
 
-    public function unpublish(int $id): JsonResponse
+    public function unpublish(Request $request, int $id): JsonResponse
     {
         $result = Result::find($id);
         if (!$result) {
@@ -200,6 +208,7 @@ class ResultController extends Controller
         }
 
         $result->update(['published_at' => null, 'published_by' => null]);
+        $this->auditAction($request, 'result.unpublished', $result);
         $result->load(['student', 'subject', 'term']);
 
         return response()->json([
@@ -231,6 +240,17 @@ class ResultController extends Controller
             'published_at' => now(),
             'published_by' => $request->user()->id,
         ]);
+        // Bulk publish has no single model row; anchor the audit on
+        // the term so who published what scope is recoverable.
+        $term = Term::find($validated['term_id']);
+        if ($term) {
+            $this->auditAction($request, 'results.bulk_published', $term, null, [
+                'term_id' => $validated['term_id'],
+                'class_id' => $validated['class_id'] ?? null,
+                'subject_id' => $validated['subject_id'] ?? null,
+                'published_count' => $count,
+            ]);
+        }
 
         return response()->json([
             'success' => true,

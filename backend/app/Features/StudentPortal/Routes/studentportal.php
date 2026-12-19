@@ -24,7 +24,8 @@ Route::prefix('student')->middleware(['bearer', 'role:student'])->group(function
 
     Route::get('assignments', [StudentPortalController::class, 'assignments']);
     Route::get('assignments/{id}', [StudentPortalController::class, 'assignmentShow'])->whereNumber('id');
-    Route::post('assignments/{id}/submit', [StudentPortalController::class, 'submit'])->whereNumber('id');
+    Route::post('assignments/{id}/submit', [StudentPortalController::class, 'submit'])->whereNumber('id')
+        ->middleware('throttle:upload');
     Route::get('assignments/{id}/attachment', [StudentPortalController::class, 'assignmentAttachment'])
         ->whereNumber('id');
     Route::get('assignments/{id}/submission/file', [StudentPortalController::class, 'submissionFile'])

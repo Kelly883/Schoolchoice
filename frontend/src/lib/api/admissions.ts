@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, assertUploadSize } from './client';
 import type {
   AdmissionSlot,
   Application,
@@ -136,19 +136,54 @@ export const admissionsService = {
     child_dob: string;
     child_gender: 'male' | 'female';
     desired_class_id?: number;
+    desired_class_name?: string;
+    applicant_address?: string;
+    current_school?: string;
+    interested_subject?: string;
   }): Promise<{ success: boolean; data?: Application; message?: string }> {
     const response = await api.post('/admissions/applications', data);
     return response.data;
   },
 
-  /** Tracking requires the application number plus token and/or email. */
+  /** Class rows + canonical grade ladder for the apply form. */
+  async classOptions(): Promise<{
+    classes: { id: number; name: string; section: string | null; label: string }[];
+    grades: string[];
+  }> {
+    const response = await api.get('/admissions/class-options');
+    return response.data?.data ?? { classes: [], grades: [] };
+  },
+
+  /**
+   * Tracking requires the application number plus token and/or
+   * email — sent in the POST body, never the query string
+   * (credentials must not land in logs/history).
+   */
   async trackApplication(
     creds: TrackingCredentials
   ): Promise<{ success: boolean; data?: Application; message?: string }> {
-    const response = await api.get('/admissions/applications/track', {
-      params: trackingPayload(creds),
-    });
+    const response = await api.post(
+      '/admissions/applications/track',
+      trackingPayload(creds)
+    );
     return response.data;
+  },
+
+  /** Applicant document upload (tracking-credential authenticated). */
+  async uploadApplicationDocument(
+    creds: TrackingCredentials,
+    documentType: string,
+    file: File
+  ): Promise<void> {
+    assertUploadSize(file);
+    const form = new FormData();
+    const payload = trackingPayload(creds);
+    Object.entries(payload).forEach(([key, value]) => {
+      if (value) form.append(key, String(value));
+    });
+    form.append('document_type', documentType);
+    form.append('file', file);
+    await api.post('/admissions/applications/documents', form);
   },
 
   /**
@@ -201,10 +236,11 @@ export const admissionsService = {
 
   /** Download the admission letter (HTML-printable) for the applicant. */
   async downloadLetter(creds: TrackingCredentials): Promise<void> {
-    const response = await api.get('/admissions/applications/letter', {
-      params: trackingPayload(creds),
-      responseType: 'blob',
-    });
+    const response = await api.post(
+      '/admissions/applications/letter',
+      trackingPayload(creds),
+      { responseType: 'blob' }
+    );
     downloadBlob(response.data as Blob, `admission-letter-${creds.applicationNumber}.html`);
   },
 
@@ -265,7 +301,7 @@ export const admissionsService = {
 
   async convertApplication(
     id: number,
-    input: { class_id?: number; resend_setup?: boolean } = {}
+    input: { class_id?: number; resend_setup?: boolean; student_email?: string } = {}
   ): Promise<{
     application: Application;
     student: { id: number; admission_number: string; class_id: number | null };

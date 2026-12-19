@@ -110,7 +110,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $record = $this->flagged($payment)->firstOrFail();
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
 
@@ -137,7 +137,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $record = $this->flagged($payment)->firstOrFail();
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
 
         // Correction: gateway truth is now 20000, accounted 15000.
@@ -152,7 +152,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         // Delta exit accounts exactly the delta: total 20000, never 35000.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$delta->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($delta->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('30000.00', (string) $invoice->fresh()->paid_amount);
         $this->assertSame('20000.00', (string) $payment->fresh()->refunded_amount);
@@ -339,7 +339,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $record = $this->flagged($payment)->firstOrFail();
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
 
@@ -361,7 +361,7 @@ class IdentityAbsenceRoutingTest extends TestCase
 
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$delta->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($delta->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('30000.00', (string) $invoice->fresh()->paid_amount);
         $this->assertSame('20000.00', (string) $payment->fresh()->refunded_amount);
@@ -486,7 +486,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $this->assertSame('15000.00', (string) $record->amount);
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
     }
@@ -511,7 +511,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         foreach ($records as $record) {
             $this->withHeaders($admin)
                 ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                    'action' => 'adjust',
+                    'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
                 ])->assertOk();
         }
         $this->assertSame('25000.00', (string) $invoice->fresh()->paid_amount);
@@ -573,7 +573,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $record = $this->flagged($payment)->firstOrFail();
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
 
         $this->webhook(null, $payment, null, 20000, 'processed', [
@@ -584,7 +584,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $this->assertSame('5000.00', (string) $delta->amount);
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$delta->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($delta->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('30000.00', (string) $invoice->fresh()->paid_amount);
         $this->assertSame('20000.00', (string) $payment->fresh()->refunded_amount);
@@ -600,7 +600,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $record = $this->flagged($payment)->firstOrFail();
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('30000.00', (string) $invoice->fresh()->paid_amount);
 
@@ -610,7 +610,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $this->assertSame('-5000.00', (string) $delta->amount);
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$delta->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($delta->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
         $this->assertSame('15000.00', (string) $payment->fresh()->refunded_amount);
@@ -662,7 +662,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $record = $this->flagged($payment)->firstOrFail();
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         // A different in-flight refund the stale routing chose by note.
         $otherId = $this->processingRefund($payment, $token, 10000, '980702');
@@ -685,7 +685,7 @@ class IdentityAbsenceRoutingTest extends TestCase
         $this->assertSame(Refund::STATUS_PROCESSING, Refund::find($otherId)->status);
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$delta->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($delta->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('30000.00', (string) $invoice->fresh()->paid_amount);
     }

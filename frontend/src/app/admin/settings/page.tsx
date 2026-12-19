@@ -23,6 +23,8 @@ export default function AdminSettingsPage() {
     whatsapp_number: '',
     map_latitude: '',
     map_longitude: '',
+    storage_quota_mb_per_user: '200',
+    storage_quota_mb_school: '5120',
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -52,6 +54,8 @@ export default function AdminSettingsPage() {
           settings.map_latitude != null ? String(settings.map_latitude) : '',
         map_longitude:
           settings.map_longitude != null ? String(settings.map_longitude) : '',
+        storage_quota_mb_per_user: String(settings.storage_quota_mb_per_user ?? 200),
+        storage_quota_mb_school: String(settings.storage_quota_mb_school ?? 5120),
       });
     } catch (err) {
       setError(parseApiError(err, 'Could not load school settings.').message);
@@ -93,6 +97,8 @@ export default function AdminSettingsPage() {
         map_longitude: form.map_longitude.trim()
           ? Number(form.map_longitude)
           : null,
+        storage_quota_mb_per_user: Number(form.storage_quota_mb_per_user) || 0,
+        storage_quota_mb_school: Number(form.storage_quota_mb_school) || 0,
       });
       setForm({
         school_name: updated.school_name,
@@ -111,6 +117,8 @@ export default function AdminSettingsPage() {
           updated.map_latitude != null ? String(updated.map_latitude) : '',
         map_longitude:
           updated.map_longitude != null ? String(updated.map_longitude) : '',
+        storage_quota_mb_per_user: String(updated.storage_quota_mb_per_user ?? 200),
+        storage_quota_mb_school: String(updated.storage_quota_mb_school ?? 5120),
       });
       setSaved(true);
     } catch (err) {
@@ -321,6 +329,40 @@ export default function AdminSettingsPage() {
                     rows={4}
                     placeholder="Leave blank for the default offer wording."
                   />
+                </fieldset>
+                                <fieldset className="space-y-4 border-t border-neutral-200 pt-4">
+                  <legend className="text-sm font-semibold text-neutral-900">
+                    Upload storage quotas
+                  </legend>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Per-user quota (MB, 0 = unlimited)"
+                      name="storage_quota_mb_per_user"
+                      type="number"
+                      min="0"
+                      value={form.storage_quota_mb_per_user}
+                      onChange={(e) =>
+                        setForm({ ...form, storage_quota_mb_per_user: e.target.value })
+                      }
+                      error={fieldErrors.storage_quota_mb_per_user}
+                    />
+                    <Input
+                      label="Whole-school quota (MB, 0 = unlimited)"
+                      name="storage_quota_mb_school"
+                      type="number"
+                      min="0"
+                      value={form.storage_quota_mb_school}
+                      onChange={(e) =>
+                        setForm({ ...form, storage_quota_mb_school: e.target.value })
+                      }
+                      error={fieldErrors.storage_quota_mb_school}
+                    />
+                  </div>
+                  <p className="text-xs text-neutral-500">
+                    Applies to document, application-document and assignment
+                    uploads. Uploads that would exceed a quota are refused
+                    with an explanation.
+                  </p>
                 </fieldset>
                 <Button type="submit" isLoading={saving}>
                   Save settings

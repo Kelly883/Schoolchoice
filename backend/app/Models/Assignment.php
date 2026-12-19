@@ -18,6 +18,7 @@ class Assignment extends Model
         'max_score',
         'attachment_path',
         'attachment_name',
+        'attachment_size',
         'status',
         'published_at',
     ];

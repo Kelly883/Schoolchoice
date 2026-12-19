@@ -1,15 +1,25 @@
 # School Digital Platform — Final Implementation Report
 
-**Date:** 2026-12-19 · **Status: LOCAL ONLY — not committed, not pushed, not deployed**
-**Base:** local HEAD `54c7c6f` (remote main `2e738c6`, same tree at push time) plus
-uncommitted PRD-completion chunks 1–6 in the working tree (135 paths; the untracked `.github/workflows/ci.yml` is preserved separately and is
-not part of the chunk diff). **Refunds remain gated OFF**
-(`REFUNDS_ENABLED=false`, server-enforced).
+**Date:** 2026-12-19 · **Status: PRD set PUSHED to remote main `a74fe90`
+(local HEAD `4b4577a`, same tree); final-audit P0/P1 fix pass is LOCAL
+ONLY on top — not committed, not pushed, not deployed.**
+The untracked `.github/workflows/ci.yml` is preserved separately
+(fixed in place, still untracked — the GitHub App cannot push
+workflow files, so CI does not exist in the remote yet).
+`frontend/public/og-image.png` is tracked in the local tree but was
+absent from the pushed remote snapshot `a74fe90`, so OG images 404
+in production until the owner UI-commits it (or a push route that
+carries binaries is used). **Refunds remain gated OFF**
+(`REFUNDS_ENABLED=false`, server-enforced) with the §8
+pre-enablement backlog unchanged (pair-aware evidence, suspect
+scoring, own-refresh failed closure, re-probe, sandbox run); the
+final-audit pass added maker-checker (approver/manual-confirm/
+mark-failed actor != requester) behind the same gate.
 
 > **Headline verdict:** The platform is feature-complete against the PRD
 > locally — public site, admissions (fee/scheduling/letter/enrollment),
 > parent/admin/teacher/student portals, assignments, Paystack + Flutterwave
-> payments, and notifications — with a green 409-test backend suite and a clean frontend
+> payments, and notifications — with a green 425-test backend suite (409 at PRD push + 16 final-audit regressions) and a clean frontend
 > lint/type/build. It is **not production-ready as operated**: it has never
 > been deployed, never run against gateway sandboxes, never run in a real
 > browser (Chromium unavailable in this environment), CI is not yet in the
@@ -130,7 +140,7 @@ Status key: **Done (local)** = implemented and test-covered locally;
 | 14 Test payments | Partial | Extensive local coverage (`PaymentsTest`, `RefundsTest`, `RefundGateTest`, money-fix/evidence/identity rounds, PG16 spot-checks in earlier chunks). **No gateway sandbox run has ever been performed** — required before live money. |
 | 15 Security audit | Done (local), residuals open | Server-side authz/IDOR scoping, validation, upload restrictions, webhook signature verification, rate limiting, security-headers middleware, secrets server-side, audit logs. Residuals: bearer-token storage (accepted risk), an old seeded credential remains in git history pending an owner decision, dependency advisories must be re-checked at deploy time. |
 | 16 Performance audit | Partial (local only) | §6. No Lighthouse (unavailable), no production data volumes, no Core Web Vitals from real users. |
-| 17 Accessibility audit | Partial (local only) | §7 static checks + contrast computation. No screen-reader or keyboard run in a real browser; one contrast failure found (WhatsApp button). |
+| 17 Accessibility audit | Partial (local only) | §7 static checks + contrast computation. No screen-reader or keyboard run in a real browser; WhatsApp contrast failure fixed in the final-audit pass. |
 | 18 E2E testing | Partial | Critical journeys are covered at API level by the feature suite; Playwright specs now cover public + fee/tracking + reports/officers + notifications with mocked APIs, but **no browser E2E has ever run** (Chromium unavailable here). |
 | 19 Production readiness | Not done | Config/runbook/backups written; **no deployment, no production env, no monitoring/alerting live, no sandbox run, CI not in remote**. §9 is the owner checklist. |
 
@@ -155,14 +165,14 @@ Status key: **Done (local)** = implemented and test-covered locally;
 
 ## 5. Test evidence (this chunk, local)
 
-- **Backend:** `php artisan test` → **409 tests, 3827 assertions, exit 0**
-  (~30 s, in-memory SQLite). PHPUnit flags all 409 as "warnings" solely
+- **Backend:** `php artisan test` → **425 tests, 3913 assertions, exit 0** (final-audit pass; PG16.16 fresh migrate+seed and 67 targeted tests — FinalAudit/AdmissionsCompletion/Refunds/AssignmentsStudentPortal — green on PostgreSQL)
+  (~30 s, in-memory SQLite). PHPUnit flags all 425 as "warnings" solely
   because there is no local `backend/.env` file (`file_get_contents`
   notice); `phpunit.xml` supplies the test environment. No failures.
   Earlier chunks additionally spot-checked money paths on PostgreSQL 16;
   the full suite has not been run end-to-end on PG16 in this chunk.
 - **Frontend:** `npm run lint` clean, `npm run type-check` clean,
-  `npm run build` succeeds — 79 pages, ~25 s wall on this machine.
+  `npm run build` succeeds — 81 pages (incl. teacher/student notifications), lint + type-check clean, ~25 s wall on this machine.
 - **Migrations:** fresh SQLite database migrates cleanly through all
   45 migrations including the two chunk migrations
   (`000100_admissions_completion_schema`,
@@ -227,10 +237,11 @@ Passing:
   **8.87:1**, secondary **6.83:1**, accent **10.64:1**, error text
   **6.34:1**, success **5.38:1** — all pass WCAG AA for normal text.
 
-Failing / weak:
-- **WhatsApp button:** white text on `#25d366` = **1.98:1** — fails AA
-  badly. Fix before launch (dark text on the green, or a darker green).
-- Input placeholder (`neutral-400` on white) = **2.65:1** — placeholders
+Fixed in the final-audit pass:
+- **WhatsApp button:** was white text on `#25d366` = **1.98:1**; now
+  white on `#075e54` ≈ **7.5:1** (AA).
+- Input placeholder raised from `neutral-400` (2.65:1) to
+  `neutral-500`. Placeholders
   are not labels here (every field is labelled), but hint text should not
   rely on placeholder alone.
 - Dialogs/menus, focus trapping, and touch-target sizes beyond the shared
@@ -278,19 +289,20 @@ Known limitations:
 6. Admission letter is HTML-printable, not PDF.
 7. Template/demo content and legal text must be replaced with the
    school's real content, photos, fees, and reviewed privacy/terms.
-8. WhatsApp button contrast failure (§7); CMS images not optimized (§6).
+8. WhatsApp button contrast fixed in the final-audit pass (dark teal, AA); CMS images not optimized (§6).
 9. Bearer-token storage accepted risk; old credential in git history
    decision pending.
 10. Perf/a11y evidence is local/static only (§6–7).
 
 Owner steps checklist (in order):
-- [ ] Review and approve the uncommitted chunk 1–5 diff for commit/push
-      (nothing in this report authorizes that step).
+- [x] PRD-completion set pushed to remote main `a74fe90` (owner-approved).
+- [ ] Review and approve the local final-audit P0/P1 fix pass for
+      commit/push (nothing in this report authorizes that step).
 - [ ] UI-commit `.github/workflows/ci.yml` and `frontend/public/og-image.png`
       to the remote (the GitHub App cannot push workflow files; without
-      this there is no CI and the OG image 404s in production).
+      this there is no CI, and the OG image — tracked locally but absent
+      from remote `a74fe90` — 404s in production).
 - [ ] Decide git-history credential handling (rewrite vs rotate/accept).
-- [ ] Fix WhatsApp button contrast.
 - [ ] Provision production (Render blueprint or Compose host): Postgres 16,
       env secrets, mail provider, storage, domain/TLS; run first deploy
       per `DEPLOYMENT.md` §3–5; verify backup + test-restore (§9).

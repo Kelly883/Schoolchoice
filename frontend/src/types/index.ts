@@ -153,6 +153,10 @@ export interface Application {
   child_gender: 'male' | 'female';
   desired_class_id?: number | null;
   desired_class?: { id: number; name: string; section?: string | null } | null;
+  desired_class_name?: string | null;
+  applicant_address?: string | null;
+  current_school?: string | null;
+  interested_subject?: string | null;
   status: ApplicationStatus;
   application_number: string;
   submitted_at?: string;

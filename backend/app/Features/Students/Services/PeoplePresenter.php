@@ -36,6 +36,15 @@ class PeoplePresenter
             'status' => $s->status,
             'photo_url' => $s->photo_url,
             'academic_session_id' => $s->academic_session_id,
+            // Linked student login (students.user_id), null when the
+            // student has no portal account yet.
+            'user_id' => $s->user_id,
+            'user' => $s->relationLoaded('user') && $s->user ? [
+                'id' => $s->user->id,
+                'name' => $s->user->name,
+                'email' => $s->user->email,
+                'status' => $s->user->status,
+            ] : null,
         ];
 
         if ($s->relationLoaded('class')) {

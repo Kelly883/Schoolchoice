@@ -305,7 +305,11 @@ class NotificationService
             'You have a new message from ' . $senderName . ' about "'
                 . $message->subject . '". Open your messages to read and reply.',
             $isAdmin ? '/admin/messages' : '/parent/messages',
-            'message:' . $message->id,
+            // Suppression window: a burst of replies in one thread
+            // notifies (and emails) once per 15 minutes, not once
+            // per message. The dedupe row is the suppression record.
+            'message:thread:' . ($message->thread_id ?? $message->id)
+                . ':' . intdiv(now()->timestamp, 900),
             ['message_id' => $message->id, 'thread_id' => $message->thread_id],
         );
     }

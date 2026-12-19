@@ -75,7 +75,7 @@ class AssignmentSupport
      * name is metadata only (same rule as PrivateDocumentStorage,
      * whose extension allow-list does not include txt).
      *
-     * @return array{path: string, name: string}
+     * @return array{path: string, name: string, size: int}
      */
     public static function storeFile(UploadedFile $file, string $directory): array
     {
@@ -93,6 +93,7 @@ class AssignmentSupport
         return [
             'path' => $path,
             'name' => PrivateDocumentStorage::safeOriginalName($file->getClientOriginalName()),
+            'size' => (int) $file->getSize(),
         ];
     }
 

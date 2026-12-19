@@ -188,7 +188,7 @@
   }
 
   .input {
-    @apply w-full min-h-[44px] rounded-md border border-neutral-300 bg-surface-raised px-3.5 py-2.5 text-sm text-text shadow-sm placeholder:text-neutral-400 transition-colors duration-200 focus:border-primary-600 focus:outline-none focus:ring-4 focus:ring-primary-600/10;
+    @apply w-full min-h-[44px] rounded-md border border-neutral-300 bg-surface-raised px-3.5 py-2.5 text-sm text-text shadow-sm placeholder:text-neutral-500 transition-colors duration-200 focus:border-primary-600 focus:outline-none focus:ring-4 focus:ring-primary-600/10;
   }
 
   .input-error {

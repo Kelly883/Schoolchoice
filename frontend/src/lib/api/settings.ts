@@ -18,6 +18,9 @@ export interface SchoolSettings {
    * hides assignment entry points.
    */
   assignments_enabled?: boolean;
+  /** Upload storage quotas in MB (0 = unlimited). */
+  storage_quota_mb_per_user?: number;
+  storage_quota_mb_school?: number;
   /** Application fee (admin-configured; zero/disabled = no fee). */
   application_fee_enabled?: boolean;
   application_fee_amount?: string;
@@ -45,6 +48,8 @@ export interface SchoolSettingsInput {
   application_fee_enabled?: boolean;
   application_fee_amount?: number;
   assignments_enabled?: boolean;
+  storage_quota_mb_per_user?: number;
+  storage_quota_mb_school?: number;
   logo_url?: string | null;
   brand_primary_color?: string | null;
   brand_secondary_color?: string | null;

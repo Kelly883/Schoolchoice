@@ -12,6 +12,7 @@ class Submission extends Model
         'content',
         'file_path',
         'file_name',
+        'file_size',
         'submitted_at',
         'is_late',
         'score',

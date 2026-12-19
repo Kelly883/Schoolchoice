@@ -3,6 +3,7 @@
 namespace App\Features\StudentPortal\Controllers;
 
 use App\Features\Assignments\Services\AssignmentSupport;
+use App\Features\Documents\Services\StorageQuota;
 use App\Features\Auth\Controllers\AuthController;
 use App\Features\Students\Services\PeoplePresenter;
 use App\Http\Controllers\Controller;
@@ -366,48 +367,60 @@ class StudentPortalController extends Controller
             'file' => AssignmentSupport::fileRules(),
         ]);
 
-        $existing = Submission::where('assignment_id', $assignment->id)
-            ->where('student_id', $student->id)->first();
+        try {
+            [$existing, $submission] = \Illuminate\Support\Facades\DB::transaction(
+                function () use ($request, $assignment, $student, $validated) {
+            $existing = Submission::where('assignment_id', $assignment->id)
+                ->where('student_id', $student->id)->lockForUpdate()->first();
 
-        if ($existing?->isGraded()) {
+            if ($existing?->isGraded()) {
+                throw new \DomainException('graded');
+            }
+
+            $content = $request->has('content')
+                ? (trim((string) ($validated['content'] ?? '')) ?: null)
+                : $existing?->content;
+            $hasNewFile = $request->hasFile('file');
+
+            if ($content === null && !$hasNewFile && !$existing?->file_path) {
+                throw ValidationException::withMessages([
+                    'content' => 'Write your answer or attach a file.',
+                ]);
+            }
+
+            if ($hasNewFile) {
+                StorageQuota::assertCanStore($request->user()->id, (int) $request->file('file')->getSize());
+            }
+            $oldFile = $existing?->file_path;
+            $stored = $hasNewFile
+                ? AssignmentSupport::storeFile($request->file('file'), 'assignments/submissions')
+                : null;
+
+            $now = now();
+            $submission = Submission::updateOrCreate(
+                ['assignment_id' => $assignment->id, 'student_id' => $student->id],
+                [
+                    'content' => $content,
+                    'file_path' => $stored['path'] ?? $existing?->file_path,
+                    'file_name' => $stored['name'] ?? $existing?->file_name,
+                    'file_size' => $stored['size'] ?? $existing?->file_size,
+                    'submitted_at' => $now,
+                    'is_late' => $assignment->due_at !== null && $now->gt($assignment->due_at),
+                ]
+            );
+
+            if ($stored && $oldFile && $oldFile !== $stored['path']) {
+                AssignmentSupport::deleteFile($oldFile);
+            }
+                    return [$existing, $submission];
+                }
+            );
+        } catch (\DomainException) {
             return response()->json([
                 'success' => false,
                 'message' => 'This submission has been graded and can no longer be changed.',
             ], 422);
         }
-
-        $content = $request->has('content')
-            ? (trim((string) ($validated['content'] ?? '')) ?: null)
-            : $existing?->content;
-        $hasNewFile = $request->hasFile('file');
-
-        if ($content === null && !$hasNewFile && !$existing?->file_path) {
-            throw ValidationException::withMessages([
-                'content' => 'Write your answer or attach a file.',
-            ]);
-        }
-
-        $oldFile = $existing?->file_path;
-        $stored = $hasNewFile
-            ? AssignmentSupport::storeFile($request->file('file'), 'assignments/submissions')
-            : null;
-
-        $now = now();
-        $submission = Submission::updateOrCreate(
-            ['assignment_id' => $assignment->id, 'student_id' => $student->id],
-            [
-                'content' => $content,
-                'file_path' => $stored['path'] ?? $existing?->file_path,
-                'file_name' => $stored['name'] ?? $existing?->file_name,
-                'submitted_at' => $now,
-                'is_late' => $assignment->due_at !== null && $now->gt($assignment->due_at),
-            ]
-        );
-
-        if ($stored && $oldFile && $oldFile !== $stored['path']) {
-            AssignmentSupport::deleteFile($oldFile);
-        }
-
         return response()->json([
             'success' => true,
             'message' => $existing ? 'Submission updated.' : 'Assignment submitted.',
@@ -466,7 +479,17 @@ class StudentPortalController extends Controller
         if (!$student) {
             return [null, response()->json([
                 'success' => false,
-                'message' => 'No student profile is linked to your account. Please contact the school office.',
+                'message' => 'No student profile is linked to your account yet. '
+                    . 'Student logins are linked by the school office — please contact them to link your account.',
+                'code' => 'STUDENT_NOT_LINKED',
+            ], 403)];
+        }
+        if (in_array($student->status, ['withdrawn', 'graduated', 'inactive', 'suspended'], true)) {
+            return [null, response()->json([
+                'success' => false,
+                'message' => 'Your student record is ' . $student->status
+                    . ', so portal access is closed. Please contact the school office if this is a mistake.',
+                'code' => 'STUDENT_INACTIVE',
             ], 403)];
         }
 

@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, assertUploadSize } from './client';
 
 /**
  * Private documents API. Files are never exposed by URL: downloads are
@@ -109,6 +109,7 @@ async function uploadDocument(
   path: string,
   input: UploadDocumentInput
 ): Promise<PortalDocument> {
+  assertUploadSize(input.file);
   const form = new FormData();
   form.append('file', input.file);
   if (input.title) form.append('title', input.title);
@@ -171,7 +172,9 @@ async function downloadDocument(
     link.click();
     link.remove();
   } finally {
-    URL.revokeObjectURL(url);
+    // Delay revoke: revoking synchronously can cancel the
+    // download in some browsers before it starts.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
 

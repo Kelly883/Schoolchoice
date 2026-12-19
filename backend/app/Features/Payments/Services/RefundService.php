@@ -1018,6 +1018,26 @@ class RefundService
         });
     }
 
+    /**
+     * Maker-checker: the admin who requested a refund (admin-created
+     * refunds carry requested_by = that admin) cannot also approve
+     * it or manually confirm/mark it failed — a second finance/admin
+     * user must. Parent-requested and system-created (requested_by
+     * null) refunds are unaffected: the approver is never the
+     * requester there. Rejecting is exempt (no money moves).
+     */
+    private function assertMakerChecker(User $admin, Refund $refund, string $action): void
+    {
+        if ($refund->requested_by !== null
+            && (int) $refund->requested_by === (int) $admin->id) {
+            throw new PaymentException(
+                'Maker-checker: you requested this refund, so a different admin/finance user must '
+                . $action . ' it.',
+                403,
+            );
+        }
+    }
+
     // ------------------------------------------------------------------
     // Approve / retry (gateway call)
     // ------------------------------------------------------------------
@@ -1037,6 +1057,7 @@ class RefundService
     public function approve(User $admin, Refund $refund): array
     {
         $this->assertRefundsEnabled();
+        $this->assertMakerChecker($admin, $refund, 'approve');
 
         [$claimed, $claimToken] = $this->transact(function () use ($admin, $refund) {
             $graph = $this->lockGraphForRefund($refund);
@@ -4872,6 +4893,9 @@ class RefundService
     ): Refund {
         if (!in_array($action, ['accept_gateway_amount', 'accept_original_only', 'mark_failed', 'manual_confirm_processed'], true)) {
             throw new PaymentException('Unknown mismatch resolution action.', 422);
+        }
+        if (in_array($action, ['mark_failed', 'manual_confirm_processed'], true)) {
+            $this->assertMakerChecker($admin, $refund, str_replace('_', ' ', $action));
         }
         // Snapshot the state the admin adjudicated: a racing signal
         // that changes amount/gateway total/status/resolution

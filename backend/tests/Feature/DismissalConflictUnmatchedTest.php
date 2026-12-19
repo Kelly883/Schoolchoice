@@ -221,7 +221,7 @@ class DismissalConflictUnmatchedTest extends TestCase
         // Adjust must not steal the sibling entry / double-account it.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$conflict->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($conflict->id)->value('amount'),
             ])->assertStatus(422);
         $entry = GatewayRefundEntry::where('gateway_entry_id', '960301')->firstOrFail();
         $this->assertSame($siblingId, (int) $entry->refund_id);
@@ -265,7 +265,7 @@ class DismissalConflictUnmatchedTest extends TestCase
 
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk()->assertJsonPath('data.status', 'resolved_adjusted');
         $entry = GatewayRefundEntry::where('payment_id', $payment->id)->firstOrFail();
         $this->assertSame('10000.00', (string) $entry->accounted_amount);
@@ -292,7 +292,7 @@ class DismissalConflictUnmatchedTest extends TestCase
 
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk()->assertJsonPath('data.status', 'resolved_adjusted');
         $this->assertSame('38000.00', (string) $invoice->fresh()->paid_amount);
     }
@@ -572,7 +572,7 @@ class DismissalConflictUnmatchedTest extends TestCase
         // Admin exit accounts it exactly once.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('10000.00', (string) $payment->fresh()->refunded_amount);
     }
@@ -754,7 +754,7 @@ class DismissalConflictUnmatchedTest extends TestCase
         ]);
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$conflict->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($conflict->id)->value('amount'),
             ])->assertStatus(422);
         $entry = GatewayRefundEntry::where('gateway_entry_id', '961502')->firstOrFail();
         $this->assertSame($siblingId, (int) $entry->refund_id);
@@ -795,7 +795,7 @@ class DismissalConflictUnmatchedTest extends TestCase
         $this->assertSame('15000.00', (string) $record->fresh()->amount);
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
     }

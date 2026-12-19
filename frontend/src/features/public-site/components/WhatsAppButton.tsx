@@ -1,5 +1,7 @@
 /**
- * Floating WhatsApp CTA. Rendered only when the school has configured
+ * Floating WhatsApp CTA. Dark teal (#075e54) with white text is
+ * ~7.5:1 contrast (WCAG AA); the brand green #25d366 with white
+ * text is 1.98:1 and failed. Rendered only when the school has configured
  * a WhatsApp number in Admin → Settings (the wa.me URL is derived
  * server-side from the validated number).
  */
@@ -12,7 +14,7 @@ export function WhatsAppButton({ whatsappUrl }: { whatsappUrl: string | null }) 
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with the school on WhatsApp"
-      className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-[#25d366] px-4 py-3 font-semibold text-white shadow-lg transition hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#25d366]"
+      className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-[#075e54] px-4 py-3 font-semibold text-white shadow-lg transition hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#075e54]"
     >
       <svg
         className="h-6 w-6"

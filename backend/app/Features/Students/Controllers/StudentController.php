@@ -2,7 +2,11 @@
 
 namespace App\Features\Students\Controllers;
 
+use App\Features\Admissions\Services\AdmissionsException;
+use App\Features\Auth\Services\AuthService;
 use App\Features\Students\Services\PeoplePresenter;
+use App\Features\Students\Services\StudentAccountService;
+use App\Models\AuditLog;
 use App\Http\Controllers\Controller;
 use App\Models\Student;
 use Illuminate\Http\JsonResponse;
@@ -21,7 +25,7 @@ class StudentController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = Student::with(['class', 'parent.user'])
+        $query = Student::with(['class', 'parent.user', 'user'])
             ->orderBy('last_name')->orderBy('first_name');
 
         if ($request->filled('search')) {
@@ -59,7 +63,7 @@ class StudentController extends Controller
         $validated['status'] = $validated['status'] ?? 'active';
 
         $student = Student::create($validated);
-        $student->load(['class', 'parent.user']);
+        $student->load(['class', 'parent.user', 'user']);
 
         return response()->json([
             'success' => true,
@@ -69,7 +73,7 @@ class StudentController extends Controller
 
     public function show(int $id): JsonResponse
     {
-        $student = Student::with(['class.teacher.user', 'parent.user'])->find($id);
+        $student = Student::with(['class.teacher.user', 'parent.user', 'user'])->find($id);
         if (!$student) {
             return $this->notFound();
         }
@@ -88,12 +92,80 @@ class StudentController extends Controller
         }
 
         $validated = $request->validate($this->rules(partial: true, ignoreId: $id));
+        $old = $student->only(array_keys($validated));
         $student->update($validated);
-        $student->load(['class', 'parent.user']);
+        $this->audit($request, 'student.updated', $student, $old, $validated);
+        $student->load(['class', 'parent.user', 'user']);
 
         return response()->json([
             'success' => true,
             'data' => PeoplePresenter::student($student->fresh()),
+        ]);
+    }
+
+    /**
+     * Provision/link the student's login account (students.user_id).
+     * Creates an unverified student-role account + setup emails when
+     * the email is new; links an existing unlinked student account.
+     */
+    public function provisionAccount(Request $request, int $id, StudentAccountService $accounts): JsonResponse
+    {
+        $student = Student::find($id);
+        if (!$student) {
+            return $this->notFound();
+        }
+        $validated = $request->validate([
+            'email' => 'required|email|max:255',
+            'name' => 'nullable|string|max:255',
+        ]);
+
+        try {
+            $result = $accounts->provision($student, $validated['email'], $validated['name'] ?? null);
+        } catch (AdmissionsException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->status);
+        }
+
+        $user = $result['user'];
+        $setupSent = false;
+        if ($result['created'] || !$user->email_verified_at) {
+            app(AuthService::class)->sendAccountSetupEmails($user);
+            $setupSent = true;
+        }
+        $this->audit($request, 'student.account_linked', $student, null, [
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'created' => $result['created'],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $result['created']
+                ? 'Student login created and linked; setup emails sent.'
+                : 'Student login linked.',
+            'data' => [
+                'student' => PeoplePresenter::student($student->fresh()->load(['class', 'parent.user', 'user'])),
+                'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'role' => $user->role],
+                'created' => $result['created'],
+                'setup_email_sent' => $setupSent,
+            ],
+        ], $result['created'] ? 201 : 200);
+    }
+
+    /** Unlink the student's login (the user account itself is kept). */
+    public function unlinkAccount(Request $request, int $id): JsonResponse
+    {
+        $student = Student::find($id);
+        if (!$student) {
+            return $this->notFound();
+        }
+        $oldUserId = $student->user_id;
+        $student->update(['user_id' => null]);
+        $this->audit($request, 'student.account_unlinked', $student, ['user_id' => $oldUserId], ['user_id' => null]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Student login unlinked.',
+            'data' => PeoplePresenter::student($student->fresh()->load(['class', 'parent.user', 'user'])),
         ]);
     }
 
@@ -123,9 +195,28 @@ class StudentController extends Controller
             ], 422);
         }
 
+        $snapshot = $student->only(['admission_number', 'first_name', 'last_name', 'status']);
         $student->delete();
+        $this->audit(request(), 'student.deleted', $student, $snapshot, null);
 
         return response()->json(['success' => true, 'message' => 'Student deleted.']);
+    }
+
+    private function audit(Request $request, string $action, Student $student, ?array $old, ?array $new): void
+    {
+        try {
+            AuditLog::create([
+                'user_id' => $request->user()?->id,
+                'action' => $action,
+                'model_type' => Student::class,
+                'model_id' => $student->id,
+                'old_values' => $old,
+                'new_values' => $new,
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+        } catch (\Throwable) {
+        }
     }
 
     private function rules(bool $partial = false, ?int $ignoreId = null): array

@@ -3,6 +3,7 @@
 namespace App\Features\Assignments\Controllers;
 
 use App\Features\Assignments\Services\AssignmentSupport;
+use App\Features\Documents\Services\StorageQuota;
 use App\Features\Notifications\Services\NotificationService;
 use App\Http\Controllers\Controller;
 use App\Models\Assignment;
@@ -67,6 +68,9 @@ class TeacherAssignmentController extends Controller
             return $response;
         }
 
+        if ($request->hasFile('attachment')) {
+            StorageQuota::assertCanStore($request->user()->id, (int) $request->file('attachment')->getSize());
+        }
         $attachment = $request->hasFile('attachment')
             ? AssignmentSupport::storeFile($request->file('attachment'), 'assignments/attachments')
             : null;
@@ -82,6 +86,7 @@ class TeacherAssignmentController extends Controller
             'max_score' => $validated['max_score'] ?? 100,
             'attachment_path' => $attachment['path'] ?? null,
             'attachment_name' => $attachment['name'] ?? null,
+            'attachment_size' => $attachment['size'] ?? null,
             'status' => $published ? 'published' : 'draft',
             'published_at' => $published ? now() : null,
         ]);
@@ -165,12 +170,15 @@ class TeacherAssignmentController extends Controller
             ->all();
 
         if ($request->hasFile('attachment')) {
+            StorageQuota::assertCanStore($request->user()->id, (int) $request->file('attachment')->getSize());
             $stored = AssignmentSupport::storeFile($request->file('attachment'), 'assignments/attachments');
             $updates['attachment_path'] = $stored['path'];
             $updates['attachment_name'] = $stored['name'];
+            $updates['attachment_size'] = $stored['size'];
         } elseif ($request->boolean('remove_attachment')) {
             $updates['attachment_path'] = null;
             $updates['attachment_name'] = null;
+            $updates['attachment_size'] = null;
         }
 
         $assignment->update($updates);
@@ -333,18 +341,27 @@ class TeacherAssignmentController extends Controller
             ]);
         }
 
-        $old = [
-            'score' => $submission->score !== null ? (float) $submission->score : null,
-            'feedback' => $submission->feedback,
-            'graded_at' => $submission->graded_at?->toIso8601String(),
-        ];
+        // Lock the submission row so a concurrent student resubmit
+        // (which locks the same row) cannot interleave with grading:
+        // whichever transaction wins, the other sees its result —
+        // a resubmit after grading is refused, a grade after a
+        // resubmit grades the new work.
+        [$submission, $old] = \Illuminate\Support\Facades\DB::transaction(function () use ($submission, $validated, $request) {
+            $locked = Submission::whereKey($submission->id)->lockForUpdate()->first() ?? $submission;
+            $old = [
+                'score' => $locked->score !== null ? (float) $locked->score : null,
+                'feedback' => $locked->feedback,
+                'graded_at' => $locked->graded_at?->toIso8601String(),
+            ];
+            $locked->update([
+                'score' => $validated['score'],
+                'feedback' => $validated['feedback'] ?? null,
+                'graded_by' => $request->user()->id,
+                'graded_at' => now(),
+            ]);
 
-        $submission->update([
-            'score' => $validated['score'],
-            'feedback' => $validated['feedback'] ?? null,
-            'graded_by' => $request->user()->id,
-            'graded_at' => now(),
-        ]);
+            return [$locked, $old];
+        });
 
         AssignmentSupport::audit($request, 'submission.graded', Submission::class, $submission->id, $old, [
             'score' => (float) $submission->score,

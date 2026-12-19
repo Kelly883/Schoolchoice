@@ -98,6 +98,14 @@ export function homePathForRole(role: string | undefined | null): string {
   }
 }
 
+/** Validate a ?next= return-to path: same-site absolute paths only. */
+export function safeNextPath(next: string | null | undefined): string | null {
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) {
+    return null;
+  }
+  return next;
+}
+
 export interface AuthResult {
   success: boolean;
   message?: string;
@@ -137,8 +145,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { user: currentUser } = await authService.me();
         setUser(currentUser ?? null);
         if (!currentUser) tokenStorage.clear();
-      } catch {
-        tokenStorage.clear();
+      } catch (error) {
+        // Only a definitive 401 ends the session. A transient
+        // network/5xx/timeout failure keeps the token so a flaky
+        // connection does not sign the user out; the next
+        // successful check (or a real 401) settles it.
+        if (parseApiError(error, '').status === 401) {
+          tokenStorage.clear();
+        }
       } finally {
         setIsLoading(false);
       }

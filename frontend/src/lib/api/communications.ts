@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, assertUploadSize } from './client';
 
 /**
  * Communications API (announcements, messages, events/news/gallery
@@ -234,6 +234,7 @@ function toFormData(
       form.append(key, String(value));
     }
   }
+  assertUploadSize(image);
   if (image) form.append('image', image);
   return form;
 }

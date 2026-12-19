@@ -9,6 +9,7 @@ import { parseApiError } from '@/lib/api/errors';
 import { formatMoney } from '@/lib/utils/money';
 import type { Application } from '@/types';
 import { ApplicationFeePanel } from './ApplicationFeePanel';
+import { ApplicationDocumentUpload } from './ApplicationDocumentUpload';
 
 export function AdmissionApplicationForm() {
   const [step, setStep] = useState(1);
@@ -28,6 +29,33 @@ export function AdmissionApplicationForm() {
   const [applicationNumber, setApplicationNumber] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<Application | null>(null);
   const [feeNotice, setFeeNotice] = useState<string | null>(null);
+  // Desired-class options from the API: real class rows when the
+  // school has created them, plus the full canonical grade ladder
+  // (Primary 4-6, JSS 3, SSS 2-3 included). Values are encoded
+  // "class:<id>" or "grade:<name>"; both are stored server-side.
+  const [classOptions, setClassOptions] = useState<{
+    classes: { id: number; label: string }[];
+    grades: string[];
+  }>({
+    classes: [],
+    grades: [
+      'Nursery 1', 'Nursery 2', 'Reception',
+      'Primary 1', 'Primary 2', 'Primary 3', 'Primary 4', 'Primary 5', 'Primary 6',
+      'JSS 1', 'JSS 2', 'JSS 3', 'SSS 1', 'SSS 2', 'SSS 3',
+    ],
+  });
+  useEffect(() => {
+    admissionsService
+      .classOptions()
+      .then((options) => {
+        if (options.grades.length > 0 || options.classes.length > 0) {
+          setClassOptions(options);
+        }
+      })
+      .catch(() => {
+        // Fallback ladder above still covers every grade.
+      });
+  }, []);
 
   // Show the configured application fee (if any) before submission;
   // the amount actually charged is snapshotted by the API at submit.
@@ -52,20 +80,22 @@ export function AdmissionApplicationForm() {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
-  // Fields the API requires, grouped by the step that collects them.
-  // (childAge is the desired class by name; the API takes desired_class_id,
-  // which we cannot map without a class list from the API, so it is omitted.)
+  // Fields required by this form, grouped by step. Everything
+  // collected is sent and stored — desired class (id or grade
+  // name), address, current school and interested subject included.
   const requiredByStep: Record<number, { field: keyof typeof formData; label: string }[]> = {
     1: [
       { field: 'childName', label: "Child's full name" },
       { field: 'childDOB', label: 'Date of birth' },
       { field: 'childGender', label: 'Gender' },
-      { field: 'childAge', label: 'Age/Grade' },
+      { field: 'childAge', label: 'Desired class' },
     ],
     2: [
       { field: 'parentName', label: 'Parent/Guardian name' },
       { field: 'email', label: 'Email' },
       { field: 'phone', label: 'Phone' },
+      { field: 'address', label: 'Address' },
+      { field: 'subject', label: 'Interested subject/program' },
     ],
   };
 
@@ -106,8 +136,14 @@ export function AdmissionApplicationForm() {
         child_name: formData.childName,
         child_dob: formData.childDOB,
         child_gender: formData.childGender as 'male' | 'female',
-        // desired_class_id omitted: the form collects the class by name and
-        // there is no class list from the API to map it to an id.
+        ...(formData.childAge.startsWith('class:')
+          ? { desired_class_id: Number(formData.childAge.slice(6)) }
+          : { desired_class_name: formData.childAge.replace(/^grade:/, '') }),
+        applicant_address: formData.address,
+        ...(formData.currentSchool.trim()
+          ? { current_school: formData.currentSchool.trim() }
+          : {}),
+        interested_subject: formData.subject,
       });
       if (!response.data?.application_number) {
         setSubmitError(response.message || 'The application could not be confirmed. Please try again.');
@@ -193,7 +229,7 @@ export function AdmissionApplicationForm() {
                   </div>
                   <div>
                     <label className="block text-sm font-semibold text-neutral-700 mb-1.5" htmlFor="apply-child-grade">
-                      Age/Grade *
+                      Desired class *
                     </label>
                     <select
                       id="apply-child-grade"
@@ -203,15 +239,21 @@ export function AdmissionApplicationForm() {
                       required
                     >
                       <option value="">Select...</option>
-                      <option value="Nursery 1">Nursery 1 (3-4 years)</option>
-                      <option value="Nursery 2">Nursery 2 (4-5 years)</option>
-                      <option value="Reception">Reception (5 years)</option>
-                      <option value="Primary 1">Primary 1 (6 years)</option>
-                      <option value="Primary 2">Primary 2 (7 years)</option>
-                      <option value="Primary 3">Primary 3 (8 years)</option>
-                      <option value="JSS 1">JSS 1 (11-12 years)</option>
-                      <option value="JSS 2">JSS 2 (12-13 years)</option>
-                      <option value="SSS 1">SSS 1 (15-16 years)</option>
+                      {classOptions.classes.map((c) => (
+                        <option key={c.id} value={`class:${c.id}`}>
+                          {c.label}
+                        </option>
+                      ))}
+                      {classOptions.grades
+                        .filter(
+                          (grade) =>
+                            !classOptions.classes.some((c) => c.label === grade)
+                        )
+                        .map((grade) => (
+                          <option key={grade} value={`grade:${grade}`}>
+                            {grade}
+                          </option>
+                        ))}
                     </select>
                   </div>
                 </div>
@@ -381,6 +423,19 @@ export function AdmissionApplicationForm() {
                   </div>
                 )}
 
+                {applicationNumber && (
+                  <div className="mb-6">
+                    <ApplicationDocumentUpload
+                      credentials={{
+                        applicationNumber,
+                        applicantEmail: formData.email,
+                        trackingToken: submitted?.tracking_token,
+                      }}
+                      documents={submitted?.documents}
+                    />
+                  </div>
+                )}
+
                 {!applicationNumber && feeNotice && (
                   <div className="mb-6 p-4 bg-amber-50 text-amber-900 rounded-lg">
                     <p className="text-sm">
@@ -409,7 +464,17 @@ export function AdmissionApplicationForm() {
                   <dl className="grid md:grid-cols-2 gap-3 text-sm">
                     <div>
                       <dt className="text-neutral-500">Child:</dt>
-                      <dd className="text-neutral-700">{formData.childName} ({formData.childAge})</dd>
+                      <dd className="text-neutral-700">
+                        {formData.childName} (
+                        {formData.childAge.replace(/^(class|grade):/, (m) =>
+                          m === 'class:'
+                            ? (classOptions.classes.find(
+                                (c) => String(c.id) === formData.childAge.slice(6)
+                              )?.label ?? '')
+                            : ''
+                        )}
+                        )
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-neutral-500">DOB:</dt>
@@ -423,9 +488,21 @@ export function AdmissionApplicationForm() {
                       <dt className="text-neutral-500">Email:</dt>
                       <dd className="text-neutral-700">{formData.email}</dd>
                     </div>
-                    <div className="md:col-span-2">
+                    <div>
                       <dt className="text-neutral-500">Phone:</dt>
                       <dd className="text-neutral-700">{formData.phone}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-neutral-500">Current school:</dt>
+                      <dd className="text-neutral-700">{formData.currentSchool || 'Not provided'}</dd>
+                    </div>
+                    <div className="md:col-span-2">
+                      <dt className="text-neutral-500">Address:</dt>
+                      <dd className="text-neutral-700">{formData.address}</dd>
+                    </div>
+                    <div className="md:col-span-2">
+                      <dt className="text-neutral-500">Interested subject/program:</dt>
+                      <dd className="text-neutral-700">{formData.subject}</dd>
                     </div>
                   </dl>
                 </div>

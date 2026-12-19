@@ -28,8 +28,12 @@
 #                             encrypt bundle with gpg symmetric AES256,
 #                             passphrase read from this file. Requires
 #                             `gpg`. Mutually exclusive with age.
-#   Encryption requested but the tool is missing = hard failure, never
-#   a silent plaintext backup.
+#   Encryption is REQUIRED by default: with neither recipient nor
+#   passphrase file set the script refuses to run (a plaintext bundle
+#   is the full database + children's documents). The only escape is
+#   the explicit BACKUP_ALLOW_PLAINTEXT=true, for a destination that
+#   is itself encrypted. Encryption requested but the tool missing
+#   is likewise a hard failure, never a silent plaintext backup.
 #
 # Output (atomic-ish: built in a temp dir inside BACKUP_DIR, then
 # renamed into place, so a crashed run never looks like a backup):
@@ -75,6 +79,12 @@ if [ -n "${BACKUP_GPG_PASSPHRASE_FILE:-}" ]; then
     [ -r "$BACKUP_GPG_PASSPHRASE_FILE" ] || die "BACKUP_GPG_PASSPHRASE_FILE '$BACKUP_GPG_PASSPHRASE_FILE' is not readable"
     encrypt="gpg"
 fi
+if [ -z "$encrypt" ] && [ "${BACKUP_ALLOW_PLAINTEXT:-false}" != "true" ]; then
+    die "backup encryption is required: set BACKUP_AGE_RECIPIENT (age public key) or BACKUP_GPG_PASSPHRASE_FILE (file with a gpg passphrase). Only if the destination itself is encrypted, set BACKUP_ALLOW_PLAINTEXT=true to write a plaintext bundle."
+fi
+if [ -z "$encrypt" ]; then
+    echo "backup: WARNING BACKUP_ALLOW_PLAINTEXT=true: writing an UNENCRYPTED bundle (full database + documents)" >&2
+fi
 
 # --- database connection ----------------------------------------------------
 # Sets: dump_target (argument for pg_dump), db_name (for the manifest).
@@ -110,11 +120,37 @@ sha256() {
 mkdir -p "$backup_dir"
 backup_dir=$(CDPATH= cd -- "$backup_dir" && pwd)
 
-# Refuse concurrent runs against the same destination.
+# Refuse concurrent runs against the same destination. The lock
+# carries the owner's pid: a lock whose pid is dead (crashed /
+# killed run, container replaced) is stale and is reclaimed with a
+# warning instead of blocking backups forever; a lock with a live
+# pid, or no pid file but younger than 6 hours, still blocks.
 lock_dir="$backup_dir/.backup.lock"
 if ! mkdir "$lock_dir" 2>/dev/null; then
-    die "another backup appears to be running (lock: $lock_dir); remove it only if no backup is running"
+    lock_pid=$(cat "$lock_dir/pid" 2>/dev/null || true)
+    case "$lock_pid" in
+        ''|*[!0-9]*)
+            # No usable pid (pre-pid lock or crash between mkdir and
+            # pid write): reclaim only when clearly old.
+            if [ -n "$(find "$lock_dir" -maxdepth 0 -mmin +360 2>/dev/null)" ]; then
+                echo "backup: reclaiming stale lock $lock_dir (no pid, older than 6h)" >&2
+                rm -rf "$lock_dir"
+                mkdir "$lock_dir" || die "could not acquire backup lock $lock_dir"
+            else
+                die "another backup appears to be running (lock: $lock_dir); remove it only if no backup is running"
+            fi
+            ;;
+        *)
+            if kill -0 "$lock_pid" 2>/dev/null; then
+                die "another backup is running (pid $lock_pid, lock: $lock_dir)"
+            fi
+            echo "backup: reclaiming stale lock $lock_dir (pid $lock_pid is not running)" >&2
+            rm -rf "$lock_dir"
+            mkdir "$lock_dir" || die "could not acquire backup lock $lock_dir"
+            ;;
+    esac
 fi
+printf '%s\n' "$$" > "$lock_dir/pid"
 
 timestamp=$(date +%Y%m%d-%H%M%S)
 bundle_name="schoolchoice-backup-$timestamp"
@@ -122,7 +158,7 @@ tmp_dir="$backup_dir/.tmp.$bundle_name.$$"
 mkdir -p "$tmp_dir"
 cleanup() {
     rm -rf "$tmp_dir"
-    rmdir "$lock_dir" 2>/dev/null || true
+    rm -rf "$lock_dir"
 }
 trap cleanup EXIT INT TERM
 

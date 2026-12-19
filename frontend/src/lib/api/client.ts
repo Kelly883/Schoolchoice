@@ -37,8 +37,31 @@ export const api: AxiosInstance = axios.create({
 });
 
 // Request interceptor — attach Bearer token
+/** Max upload size the API accepts (10 MB private documents/assignments). */
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const UPLOAD_ACCEPT = '.pdf,.jpg,.jpeg,.png,.doc,.docx';
+export const ASSIGNMENT_ACCEPT = '.pdf,.doc,.docx,.txt,.png,.jpg,.jpeg';
+
+/** Client-side size check so oversized files fail before uploading. */
+export function assertUploadSize(file: File | null | undefined, maxBytes = MAX_UPLOAD_BYTES): void {
+  if (file && file.size > maxBytes) {
+    throw new Error(
+      `“${file.name}” is ${(file.size / (1024 * 1024)).toFixed(1)} MB — the maximum upload size is ${Math.round(maxBytes / (1024 * 1024))} MB.`
+    );
+  }
+}
+
+// Request interceptor — attach Bearer <redacted>
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    // Uploads/downloads must not die at the 15s JSON timeout on
+    // slow connections: multipart bodies and blob responses get no
+    // client timeout (the server/proxy still bounds them).
+    const isMultipart =
+      typeof FormData !== 'undefined' && config.data instanceof FormData;
+    if (isMultipart || config.responseType === 'blob') {
+      config.timeout = 0;
+    }
     const token = tokenStorage.get();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -62,9 +85,11 @@ api.interceptors.response.use(
         pathname.startsWith('/teacher') ||
         pathname.startsWith('/student')
       ) {
+        // Return-to: land back on this page after signing in.
+        const next = encodeURIComponent(pathname + window.location.search);
         // Hard navigation from an interceptor (outside React): intentional.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.href = '/login';
+        window.location.href = `/login?next=${next}`;
       }
     }
     return Promise.reject(error);

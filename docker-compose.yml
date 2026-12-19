@@ -285,7 +285,9 @@ services:
       # this at runtime, the browser bundle has it baked in).
       NEXT_PUBLIC_SCHOOL_NAME: ${NEXT_PUBLIC_SCHOOL_NAME:-}
     ports:
-      - "${FRONTEND_PORT:-3000}:3000"
+      # Loopback only, like the backend: put a reverse proxy in
+      # front for anything beyond local use.
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     depends_on:
       backend:
         condition: service_healthy
@@ -329,6 +331,9 @@ services:
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
       BACKUP_GPG_PASSPHRASE_FILE: ${BACKUP_GPG_PASSPHRASE_FILE:-}
+      # Encryption is required by default; this explicit opt-out is
+      # only for destinations that are themselves encrypted.
+      BACKUP_ALLOW_PLAINTEXT: ${BACKUP_ALLOW_PLAINTEXT:-false}
     volumes:
       - backend_storage:/storage/app:ro
       - ./scripts:/scripts:ro

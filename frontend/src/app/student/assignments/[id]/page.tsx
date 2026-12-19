@@ -237,9 +237,8 @@ export default function StudentAssignmentDetailPage() {
                 )}
                 {graded && (
                   <Alert variant="warning">
-                    This work has already been graded. Resubmitting may
-                    replace your graded submission — check with your teacher
-                    first.
+                    This work has been graded and can no longer be changed.
+                    Contact your teacher if you believe this is a mistake.
                   </Alert>
                 )}
                 <Textarea
@@ -249,16 +248,19 @@ export default function StudentAssignmentDetailPage() {
                   onChange={(e) => setContent(e.target.value)}
                   error={fieldErrors.content}
                   rows={6}
+                  disabled={graded}
                   placeholder="Type your answer here, or attach a file below."
                 />
                 <div>
                   <label htmlFor="submission-file" className="label">
-                    Attach a file (optional)
+                    Attach a file (optional, max 10 MB)
                   </label>
                   <input
                     id="submission-file"
                     ref={fileInputRef}
                     type="file"
+                    accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg"
+                    disabled={graded}
                     className="input"
                     onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                   />
@@ -274,8 +276,8 @@ export default function StudentAssignmentDetailPage() {
                     </p>
                   )}
                 </div>
-                <Button type="submit" isLoading={submitting}>
-                  {submission ? 'Resubmit' : 'Submit'}
+                <Button type="submit" isLoading={submitting} disabled={graded}>
+                  {graded ? 'Graded — locked' : submission ? 'Resubmit' : 'Submit'}
                 </Button>
               </form>
             </CardContent>

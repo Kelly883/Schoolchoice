@@ -43,7 +43,8 @@ Browser ──HTTPS──> Frontend (Next.js standalone SSR, :3000)
    │                    │  server-side /api/v1 rewrite (API_BASE_URL, build-time)
    └──HTTPS──> Backend API (nginx + php-fpm, $PORT) ──> PostgreSQL 16
                         │                            └> Redis (cache/queue/
-                        │                               sessions/rate-limit)
+                        │                               sessions; rate limiter is
+                        │                               the database, see below)
    Worker (queue:work) ─┤  same backend image, command override
    Scheduler (schedule:work, exactly 1) ─┘
 
@@ -73,8 +74,10 @@ Key properties:
   therefore sets `API_URL=http://backend:8080/api/v1` as runtime env.
   `NEXT_PUBLIC_SCHOOL_NAME` is both (build arg + runtime env; keep in
   sync).
-- **Redis is required in production.** Cache (including rate limiting),
-  queue and cookie sessions all use Redis. The bearer-token API
+- **Redis is required in production.** Cache, queue and cookie
+  sessions use Redis. Rate limiting deliberately does **not**:
+  `CACHE_LIMITER_STORE=database` keeps auth/public limiters working
+  (shared, non-Redis) during a Redis outage. The bearer-token API
   sessions live in the database and are unaffected.
 - **Migrations run once.** Compose: backend entrypoint
   (`RUN_MIGRATIONS=true`, worker/scheduler wait for backend health).
@@ -148,7 +151,7 @@ compose root `.env`), never in git or the image.
 | `DATABASE_URL` | one of | Render wires this from the Postgres service (`connectionString`). Alternative: `DB_CONNECTION=pgsql` + `DB_HOST/DB_PORT/DB_DATABASE/DB_USERNAME/DB_PASSWORD` (compose) |
 | `REDIS_URL` | one of | Render wires this from Key Value. Alternative: `REDIS_HOST/REDIS_PORT/REDIS_PASSWORD` (compose, where `REDIS_PASSWORD` is **required** and wired to `redis-server --requirepass`). `REDIS_CLIENT=phpredis` (extension in image) |
 | `CACHE_STORE` | yes | `redis` |
-| `CACHE_LIMITER_STORE` | yes | `database` in compose/render (shared, non-Redis; `cache` table is migrated). Rate limiting uses this store, **not** `CACHE_STORE`, so auth/public limiters keep working during a Redis outage instead of 500ing. Unset = `CACHE_STORE`. `file` makes limits per-instance — avoid in production. Health does not depend on it (fail-open limiter, 503 degraded when Redis is down) |
+| `CACHE_LIMITER_STORE` | yes | `database` in compose/render (shared, non-Redis; `cache` table is migrated). Rate limiting uses this store, **not** `CACHE_STORE`, so auth/public limiters keep working during a Redis outage instead of 500ing. Unset = `CACHE_STORE`. `file` makes limits per-instance — avoid in production. Health **probes** it: a broken limiter store is `checks.limiter: unavailable` + 503 degraded, even though the health route itself has no throttle middleware |
 | `QUEUE_CONNECTION` | yes | `redis` |
 | `REDIS_QUEUE_RETRY_AFTER` / `DB_QUEUE_RETRY_AFTER` | no | Default `240`. **Must exceed worker `--timeout=180`** (longest job timeout 170s) or running jobs are redelivered concurrently. Keep compose, render.yaml and `backend/config/queue.php` in sync |
 | `SESSION_DRIVER` | yes | `redis`. Do **not** use `database`: the `sessions` table belongs to API bearer sessions |
@@ -169,7 +172,7 @@ compose root `.env`), never in git or the image.
 | `PHP_FPM_MAX_CHILDREN` (+ `PHP_FPM_START_SERVERS`/`MIN_SPARE`/`MAX_SPARE`) | no | php-fpm pool sizing, defaults 20/4/2/6 in the image. Keep min_spare ≤ start ≤ max_spare ≤ max_children; each child can use up to the php.ini memory limit |
 | `IMAGE_TAG` | compose | Immutable image tag (git SHA/date) for deploys you may roll back to; unset = `:latest` (local only) |
 
-### Frontend (all build-time except PORT/HOSTNAME)
+### Frontend (build-time except API_URL, PORT, HOSTNAME — API_URL is runtime SSR)
 
 | Variable | Required prod | Source / notes |
 |---|---|---|
@@ -187,8 +190,9 @@ compose root `.env`), never in git or the image.
 | `BACKUP_DIR` / `BACKUP_HOST_DIR` | Bundle destination (script default `./backups`; compose host dir mounted at `/backups`) |
 | `BACKUP_RETENTION_DAYS` | Prune bundles older than N days (default 14; 0 = keep all) |
 | `STORAGE_PATH` | storage/app equivalent whose `private/`+`public/` are archived |
-| `BACKUP_AGE_RECIPIENT` | Encrypt with age to this public key (requires `age`; missing tool = hard fail) |
-| `BACKUP_GPG_PASSPHRASE_FILE` | Encrypt with gpg symmetric AES256, passphrase from file (requires `gpg`) |
+| `BACKUP_AGE_RECIPIENT` | Encrypt with age to this public key (requires `age`; missing tool = hard fail). One of this / the gpg file is **required** |
+| `BACKUP_GPG_PASSPHRASE_FILE` | Encrypt with gpg symmetric AES256, passphrase from file (requires `gpg`). One of this / the age recipient is **required** |
+| `BACKUP_ALLOW_PLAINTEXT` | Explicit opt-out of required encryption (`true` only for an already-encrypted destination; default `false` = backup refuses to run unencrypted) |
 | `BACKUP_AGE_IDENTITY_FILE` | Restore only: age private key file |
 | `RESTORE_DB` / `RESTORE_STORAGE_PATH` | Restore targets; default scratch (`<db>_restore_test`, `./restore-test-storage`) |
 
@@ -520,9 +524,15 @@ not in the database). A DB-only backup loses children's documents.
 `scripts/backup.sh` + `scripts/restore.sh` do both as one bundle
 (pg_dump custom format + `storage.tar.gz` + manifest with sha256
 checksums, written to a temp dir and renamed into place, retention
-pruning via `BACKUP_RETENTION_DAYS`, optional age/gpg encryption —
-encryption requested but tool missing is a hard failure, never a
-silent plaintext backup).
+pruning via `BACKUP_RETENTION_DAYS`). **Encryption is required by
+default** (age recipient or gpg passphrase file): with neither set
+the backup refuses to run rather than write a plaintext bundle of
+the full database + children's documents. The only escape is the
+explicit `BACKUP_ALLOW_PLAINTEXT=true` for a destination that is
+itself encrypted. `backups/` is gitignored. Restore runs
+`pg_restore --single-transaction --exit-on-error`, so a failed
+restore rolls back whole. A stale backup lock (dead pid, or no pid
+and >6h old) is reclaimed with a warning; a live lock still blocks.
 
 ### Automated backup (compose / self-hosted)
 
@@ -619,8 +629,9 @@ migrations over real data.
   with a disk/volume.
 - **Worker** scales horizontally once jobs don't touch local files;
   keep exactly **one scheduler**.
-- **Redis** already carries cache/rate-limit/queue/sessions, so those
-  are consistent across instances. Watch Redis memory: `noeviction`
+- **Redis** already carries cache/queue/sessions, and the rate
+  limiter is the shared database store, so those are consistent
+  across instances. Watch Redis memory: `noeviction`
   means writes fail rather than evict when full — alert on memory and
   queue depth (`php artisan queue:monitor` / failed jobs table).
 - **Postgres:** connection count grows with php-fpm children ×
@@ -628,6 +639,44 @@ migrations over real data.
   scaling out.
 - Frontend is stateless SSR; scale instances freely (rebuild per env
   change).
+
+### Instance sizing (Render starter)
+
+The blueprint keeps every service on the **starter** plan (512 MB
+RAM) and tunes for it: backend `PHP_FPM_MAX_CHILDREN=5`
+(start 2 / min-spare 1 / max-spare 3), PHP `memory_limit=256M`,
+opcache 128 MB. That fits a small school; under sustained load the
+symptom is queueing at php-fpm, not OOM. Upgrade path: bump the
+**backend** (only) to the standard plan (2 GB; roughly 3x the
+starter price — verify current Render pricing before committing)
+and raise `PHP_FPM_MAX_CHILDREN` to 12–16. Worker/scheduler/frontend
+stay on starter until queue depth / SSR latency says otherwise.
+Health reports `version` from `APP_VERSION` (Docker build arg /
+Render env, set it to the release tag or SHA per deploy; falls back
+to `RENDER_GIT_COMMIT`, then `dev`).
+
+## 10.5 Monitoring & alerting
+
+Nothing here is live until the owner wires it — these are the
+concrete checks to create in an external uptime monitor
+(UptimeRobot/Better Stack/Render notifications or equivalent) on
+day one; a check that only runs inside the thing it monitors is
+not monitoring.
+
+| Check | How | Alert when |
+|---|---|---|
+| Backend deep health | `GET {APP_URL}/up` (same handler as `/api/v1/health`: DB + Redis + limiter store + storage) every 1–5 min, expect HTTP 200 and `"status":"ok"` | Non-200 for 2 consecutive checks (503 = degraded; the body's `checks` names the failing subsystem) |
+| Frontend up | `GET {FRONTEND_URL}/` expect 200 + school name in body | Non-200 / missing keyword, 2 consecutive |
+| Queue depth + failed jobs | `php artisan queue:monitor` (or query `jobs`/`failed_jobs` counts) from a scheduled external/cron check; alert channel = email/chat webhook | Failed jobs > 0 new in an hour, or oldest queued job > 15 min (worker down — mail/notifications stop) |
+| Backup success | Backup cron wrapper posts success/failure to a dead-man's-switch (e.g. healthchecks.io ping on exit 0 only) | No success ping within 26h of the daily schedule, or any non-zero exit |
+| Disk / storage quota | Platform disk-usage alert on the backend disk/volume | > 80% full (uploads + backups fail first) |
+| TLS expiry | Monitor's SSL check on frontend + backend domains | < 14 days to expiry |
+| Payment webhooks | Gateway dashboards' webhook delivery alerts (Paystack/Flutterwave) | Repeated non-200 deliveries |
+| Logs | Platform log drain / compose log shipping; alert on repeated `ERROR` | Error rate spike after a deploy |
+
+After any deploy, watch the health check + logs for the first
+15 minutes and confirm `version` in the health body changed to the
+new release.
 
 ## 11. Post-deploy smoke checklist
 
@@ -648,7 +697,7 @@ migrations over real data.
 - [ ] Sandbox payment per gateway (§7) before live keys; webhook
       deliveries show 200 in gateway dashboards
 - [ ] `APP_DEBUG=false` confirmed (error page shows no stack trace)
-- [ ] Backups configured (cron/profile or Render PITR + disk copy-out)
+- [ ] Backups configured **with encryption** (age/gpg; cron/profile or Render PITR + disk copy-out)
       and one **scratch restore tested** (§9)
 - [ ] Worker processing queued mail (register → verification arrives
       proves it); exactly one scheduler; no growing failed-jobs pile

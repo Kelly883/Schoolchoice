@@ -2,6 +2,13 @@
 
 return [
     'name' => env('APP_NAME', 'School Digital Platform'),
+
+    // Release version reported by the health endpoint. Set
+    // APP_VERSION at build/deploy time (Docker build arg / Render
+    // env); RENDER_GIT_COMMIT is the fallback on Render.
+    'version' => env('APP_VERSION') ?: (env('RENDER_GIT_COMMIT')
+        ? substr((string) env('RENDER_GIT_COMMIT'), 0, 12)
+        : 'dev'),
     'env' => env('APP_ENV', 'production'),
     'debug' => (bool) env('APP_DEBUG', false),
     'url' => env('APP_URL', 'http://localhost:8000'),

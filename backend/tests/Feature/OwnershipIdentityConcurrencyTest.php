@@ -210,7 +210,7 @@ class OwnershipIdentityConcurrencyTest extends TestCase
 
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$records[0]->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($records[0]->id)->value('amount'),
             ])->assertOk()->assertJsonPath('data.status', 'resolved_adjusted');
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
         $this->assertSame('15000.00', (string) $payment->fresh()->refunded_amount);
@@ -233,7 +233,7 @@ class OwnershipIdentityConcurrencyTest extends TestCase
         $this->assertSame('15000.00', (string) $record->amount);
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
     }
@@ -255,7 +255,7 @@ class OwnershipIdentityConcurrencyTest extends TestCase
         foreach ($records as $record) {
             $this->withHeaders($admin)
                 ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                    'action' => 'adjust',
+                    'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
                 ])->assertOk();
         }
         $this->assertSame('25000.00', (string) $invoice->fresh()->paid_amount);
@@ -281,7 +281,7 @@ class OwnershipIdentityConcurrencyTest extends TestCase
         $pending = $records->firstWhere('amount', '5000.00');
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$processed->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($processed->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('40000.00', (string) $invoice->fresh()->paid_amount);
         $this->assertSame('flagged', $pending->fresh()->status);
@@ -316,7 +316,7 @@ class OwnershipIdentityConcurrencyTest extends TestCase
             ->where('status', 'flagged')->count());
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
     }
@@ -343,7 +343,7 @@ class OwnershipIdentityConcurrencyTest extends TestCase
         $this->assertSame('15000.00', (string) $record->amount);
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
     }
@@ -478,12 +478,12 @@ class OwnershipIdentityConcurrencyTest extends TestCase
 
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertOk();
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertStatus(409);
         $this->assertSame('35000.00', (string) $invoice->fresh()->paid_amount);
     }

@@ -113,7 +113,7 @@ class PossibleDuplicateCompositionTest extends TestCase
     {
         return $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$recordId}/resolve",
-                array_merge(['action' => 'adjust'], $extra));
+                array_merge(['action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($recordId)->value('amount')], $extra));
     }
 
     private function fakeRefreshList(array $items): void
@@ -226,7 +226,7 @@ class PossibleDuplicateCompositionTest extends TestCase
         // Admin proves distinct: full amount accounts on top.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust_distinct',
+                'action' => 'adjust_distinct', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
                 'reason' => 'Two dashboard refunds, different references.',
             ])->assertOk();
         $this->assertSame('20000.00', (string) $invoice->fresh()->paid_amount);
@@ -369,7 +369,7 @@ class PossibleDuplicateCompositionTest extends TestCase
         $this->assertTrue((bool) ($record->payload['possible_duplicate'] ?? false));
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust_distinct',
+                'action' => 'adjust_distinct', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
                 'reason' => 'Dashboard shows a second, separate refund.',
             ])->assertOk();
         $this->assertSame('25000.00', (string) $payment->fresh()->refunded_amount);

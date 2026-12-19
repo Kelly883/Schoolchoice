@@ -2,14 +2,15 @@
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Input, Button, Alert } from '@/components/ui';
-import { useAuth, homePathForRole } from '@/lib/auth/AuthContext';
+import { useAuth, homePathForRole, safeNextPath } from '@/lib/auth/AuthContext';
 import { ResendVerification } from './ResendVerification';
 
 export function LoginForm() {
   const { login } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(false);
@@ -29,7 +30,7 @@ export function LoginForm() {
     setIsLoading(false);
 
     if (result.success) {
-      router.push(homePathForRole(result.user?.role));
+      router.push(safeNextPath(searchParams.get('next')) ?? homePathForRole(result.user?.role));
       return;
     }
 

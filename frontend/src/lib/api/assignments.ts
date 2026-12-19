@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, assertUploadSize } from './client';
 
 /**
  * Assignments API (base /api/v1, envelope {success, data}).
@@ -218,7 +218,9 @@ export async function downloadAssignmentFile(
     link.click();
     link.remove();
   } finally {
-    URL.revokeObjectURL(url);
+    // Delay revoke: revoking synchronously can cancel the
+    // download in some browsers before it starts.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
 
@@ -242,6 +244,7 @@ export const assignmentsService = {
     input: AssignmentInput,
     file?: File | null
   ): Promise<Assignment> {
+    assertUploadSize(file);
     const response = file
       ? await api.post('/teacher/assignments', toFormData(input, file))
       : await api.post('/teacher/assignments', input);
@@ -255,6 +258,7 @@ export const assignmentsService = {
     input: AssignmentInput,
     file?: File | null
   ): Promise<Assignment> {
+    assertUploadSize(file);
     // PHP does not parse multipart PATCH bodies; send POST + _method
     // override when a file is attached (communications pattern).
     const response = file
@@ -350,6 +354,7 @@ export const assignmentsService = {
     id: number,
     input: { content?: string; file?: File | null }
   ): Promise<AssignmentSubmission> {
+    assertUploadSize(input.file);
     const form = new FormData();
     if (input.content) form.append('content', input.content);
     if (input.file) form.append('file', input.file);

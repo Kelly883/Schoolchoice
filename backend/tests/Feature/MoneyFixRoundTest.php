@@ -506,13 +506,13 @@ class MoneyFixRoundTest extends TestCase
         // Parents cannot resolve; finance can.
         $this->withHeader('Authorization', 'Bearer ' . $token)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'credit',
+                'action' => 'credit', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertForbidden();
 
         $admin = $this->adminHeaders();
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'credit', 'reason' => 'Verified in Paystack dashboard.',
+                'action' => 'credit', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'), 'reason' => 'Verified in Paystack dashboard.',
             ])->assertOk()
             ->assertJsonPath('data.status', 'resolved_credit')
             ->assertJsonPath('data.payment.status', 'successful')
@@ -525,7 +525,7 @@ class MoneyFixRoundTest extends TestCase
         // Second resolution: 409, no double credit.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'credit',
+                'action' => 'credit', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertStatus(409);
         $this->assertSame('50000.00', (string) $invoice->fresh()->paid_amount);
     }
@@ -552,7 +552,7 @@ class MoneyFixRoundTest extends TestCase
         $admin = $this->adminHeaders();
         $response = $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'refund', 'reason' => 'Unknown payer, return the money.',
+                'action' => 'refund', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'), 'reason' => 'Unknown payer, return the money.',
             ])->assertOk()
             ->assertJsonPath('data.status', 'resolved_refund')
             ->assertJsonPath('data.refund.amount', '12345.00')
@@ -561,9 +561,15 @@ class MoneyFixRoundTest extends TestCase
             ->assertJsonPath('data.payment.overpayment_amount', '12345.00');
 
         // Approving the refund returns the money; no invoice is touched.
+        // Maker-checker: the resolving admin requested it, so a
+        // different admin approves.
         $refundId = $response->json('data.refund.id');
         $this->fakePaystackRefund('processed', 880500);
         $this->withHeaders($admin)
+            ->postJson("/api/v1/admin/refunds/{$refundId}/approve")
+            ->assertForbidden();
+        $checker = \App\Models\User::factory()->create(['role' => 'finance_officer']);
+        $this->withHeader('Authorization', 'Bearer ' . $this->createToken($checker))
             ->postJson("/api/v1/admin/refunds/{$refundId}/approve")
             ->assertOk()
             ->assertJsonPath('data.status', 'processed')
@@ -571,7 +577,7 @@ class MoneyFixRoundTest extends TestCase
 
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'refund',
+                'action' => 'refund', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertStatus(409);
         $this->assertSame(1, Refund::where('idempotency_key', 'reconciliation:' . $record->id)->count());
     }
@@ -594,13 +600,13 @@ class MoneyFixRoundTest extends TestCase
         // No invoice target: cannot credit.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'credit',
+                'action' => 'credit', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
             ])->assertStatus(422);
         $this->assertSame('flagged', $record->fresh()->status);
 
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'credit', 'invoice_id' => $invoice->id,
+                'action' => 'credit', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'), 'invoice_id' => $invoice->id,
             ])->assertOk()
             ->assertJsonPath('data.status', 'resolved_credit')
             ->assertJsonPath('data.payment.credited_amount', '50000.00')

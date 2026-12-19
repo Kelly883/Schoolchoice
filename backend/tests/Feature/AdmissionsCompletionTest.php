@@ -66,26 +66,26 @@ class AdmissionsCompletionTest extends TestCase
         $this->assertStringNotContainsString($data['tracking_token'], json_encode($application->toArray()));
 
         // Token alone works; email alone (legacy pair) works.
-        $this->getJson('/api/v1/admissions/applications/track?' . http_build_query([
+        $this->postJson('/api/v1/admissions/applications/track', [
             'application_number' => $data['application_number'],
             'tracking_token' => $data['tracking_token'],
-        ]))->assertOk()->assertJsonPath('data.application_number', $data['application_number']);
+        ])->assertOk()->assertJsonPath('data.application_number', $data['application_number']);
 
-        $this->getJson('/api/v1/admissions/applications/track?' . http_build_query([
+        $this->postJson('/api/v1/admissions/applications/track', [
             'application_number' => $data['application_number'],
             'applicant_email' => 'MUM@example.com',
-        ]))->assertOk();
+        ])->assertOk();
 
         // Wrong token, and right token with wrong email, are both 404.
-        $this->getJson('/api/v1/admissions/applications/track?' . http_build_query([
+        $this->postJson('/api/v1/admissions/applications/track', [
             'application_number' => $data['application_number'],
             'tracking_token' => 'wrong-token',
-        ]))->assertNotFound();
-        $this->getJson('/api/v1/admissions/applications/track?' . http_build_query([
+        ])->assertNotFound();
+        $this->postJson('/api/v1/admissions/applications/track', [
             'application_number' => $data['application_number'],
             'tracking_token' => $data['tracking_token'],
             'applicant_email' => 'other@example.com',
-        ]))->assertNotFound();
+        ])->assertNotFound();
     }
 
     #[\PHPUnit\Framework\Attributes\Test]
@@ -197,10 +197,10 @@ class AdmissionsCompletionTest extends TestCase
         $this->assertDatabaseCount('receipts', 1);
 
         // Tracking shows paid; paying again is refused.
-        $this->getJson('/api/v1/admissions/applications/track?' . http_build_query([
+        $this->postJson('/api/v1/admissions/applications/track', [
             'application_number' => $data['application_number'],
             'tracking_token' => $data['tracking_token'],
-        ]))->assertOk()->assertJsonPath('data.fee.status', 'paid');
+        ])->assertOk()->assertJsonPath('data.fee.status', 'paid');
 
         $this->postJson('/api/v1/admissions/applications/fee/pay', [
             'application_number' => $data['application_number'],
@@ -378,10 +378,10 @@ class AdmissionsCompletionTest extends TestCase
         $this->assertSame('pending', Application::find($second['id'])->status);
 
         // Applicant sees the schedule via tracking; mail was queued.
-        $this->getJson('/api/v1/admissions/applications/track?' . http_build_query([
+        $this->postJson('/api/v1/admissions/applications/track', [
             'application_number' => $first['application_number'],
             'tracking_token' => $first['tracking_token'],
-        ]))->assertOk()
+        ])->assertOk()
             ->assertJsonPath('data.schedule.0.type', 'exam')
             ->assertJsonPath('data.schedule.0.venue', 'Main Hall');
         Mail::assertQueued(ApplicantMessageMail::class);
@@ -487,19 +487,19 @@ class AdmissionsCompletionTest extends TestCase
         // Not accepted yet: both routes refuse.
         $this->withHeaders($headers)->get("/api/v1/admissions/applications/{$data['id']}/letter")
             ->assertForbidden();
-        $this->get('/api/v1/admissions/applications/letter?' . http_build_query([
+        $this->post('/api/v1/admissions/applications/letter', [
             'application_number' => $data['application_number'],
             'tracking_token' => $data['tracking_token'],
-        ]))->assertForbidden();
+        ])->assertForbidden();
 
         $this->withHeaders($headers)
             ->patchJson("/api/v1/admissions/applications/{$data['id']}/status", ['status' => 'approved'])
             ->assertOk();
 
-        $response = $this->get('/api/v1/admissions/applications/letter?' . http_build_query([
+        $response = $this->post('/api/v1/admissions/applications/letter', [
             'application_number' => $data['application_number'],
             'tracking_token' => $data['tracking_token'],
-        ]));
+        ]);
         $response->assertOk();
         $response->assertHeader('Content-Type', 'text/html; charset=UTF-8');
         $html = $response->getContent();
@@ -512,10 +512,10 @@ class AdmissionsCompletionTest extends TestCase
         $this->assertStringContainsString('&lt;script&gt;', $html);
 
         // Wrong tracking token cannot fetch it; admin can; both audited.
-        $this->get('/api/v1/admissions/applications/letter?' . http_build_query([
+        $this->post('/api/v1/admissions/applications/letter', [
             'application_number' => $data['application_number'],
             'tracking_token' => 'wrong',
-        ]))->assertNotFound();
+        ])->assertNotFound();
         $this->withHeaders($headers)->get("/api/v1/admissions/applications/{$data['id']}/letter")->assertOk();
         $this->assertSame(2, AuditLog::where('action', 'admissions.letter_downloaded')
             ->where('model_id', $data['id'])->count());

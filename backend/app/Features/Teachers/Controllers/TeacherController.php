@@ -2,6 +2,7 @@
 
 namespace App\Features\Teachers\Controllers;
 
+use App\Support\AuditsActions;
 use App\Features\Students\Services\PeoplePresenter;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
@@ -51,6 +52,8 @@ use Illuminate\Validation\ValidationException;
  */
 class TeacherController extends Controller
 {
+    use AuditsActions;
+
     public const STATUSES = ['active', 'inactive', 'on_leave'];
 
     public function index(Request $request): JsonResponse
@@ -240,6 +243,10 @@ class TeacherController extends Controller
             'status' => 'nullable|in:' . implode(',', self::STATUSES),
         ]);
 
+        $old = array_merge(
+            $teacher->only(['phone', 'qualification', 'subject_id', 'employment_date', 'status']),
+            ['name' => $teacher->user?->name, 'email' => $teacher->user?->email],
+        );
         DB::transaction(function () use ($teacher, $validated) {
             if ($teacher->user && (isset($validated['name']) || isset($validated['email']))) {
                 $teacher->user->update(array_filter([
@@ -258,6 +265,7 @@ class TeacherController extends Controller
             ])));
         });
 
+        $this->auditAction($request, 'teacher.updated', $teacher, $old, $validated);
         $teacher->load(['user', 'subject', 'classes']);
 
         return response()->json([

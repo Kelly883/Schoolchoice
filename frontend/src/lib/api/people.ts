@@ -98,6 +98,7 @@ export interface Student {
    * profile id, not a user id).
    */
   user_id?: number | null;
+  user?: { id: number; name: string; email: string; status?: string | null } | null;
   user_status?: string | null;
   account_status?: string | null;
   disabled_at?: string | null;
@@ -313,6 +314,17 @@ export const peopleService = {
   },
   deleteStudent(id: number): Promise<void> {
     return remove(`/admin/students/${id}`);
+  },
+  /** Provision/link the student's portal login (students.user_id). */
+  provisionStudentAccount(
+    id: number,
+    email: string
+  ): Promise<{ created: boolean; setup_email_sent: boolean }> {
+    return send('post', `/admin/students/${id}/account`, { email });
+  },
+  async unlinkStudentAccount(id: number): Promise<Student> {
+    const response = await api.delete(`/admin/students/${id}/account`);
+    return unwrap(response.data as Envelope, 'Could not unlink.') as Student;
   },
 
   // Teachers

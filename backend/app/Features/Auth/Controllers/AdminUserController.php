@@ -52,6 +52,10 @@ class AdminUserController extends Controller
                     return [422, 'You cannot disable your own account.'];
                 }
 
+                if ($user->role === 'super_admin' && $actor->role !== 'super_admin') {
+                    return [403, 'Only a super admin can disable a super admin account.'];
+                }
+
                 if ($user->role === 'super_admin'
                     && User::where('role', 'super_admin')
                         ->where('status', 'active')

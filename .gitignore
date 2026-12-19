@@ -42,3 +42,6 @@ backend/database/database.sqlite
 backend/database/database.sqlite-journal
 backend/database/database.sqlite-wal
 backend/database/database.sqlite-shm
+# Backup bundles contain the full database + children's documents.
+backups/
+restore-test-storage/

@@ -1367,10 +1367,13 @@ class PaymentService
         // closing a different figure. (A record with no amount has
         // nothing to CAS against; an already-resolved record keeps
         // its 409 below.)
-        if ($action === 'dismiss' && $expectedAmountKobo === null
+        if ($expectedAmountKobo === null
             && $record->amount !== null && $record->status === 'flagged') {
+            // Every money-moving/closing resolution (credit, refund,
+            // adjust, adjust_distinct, dismiss/merge) must carry the
+            // reviewed amount as a CAS guard.
             throw new PaymentException(
-                'expected_amount is required to dismiss or merge a '
+                'expected_amount is required to ' . $action . ' a '
                 . 'reconciliation record: send the amount reviewed so a '
                 . 'gateway correction since then aborts instead of closing '
                 . 'a different figure.',

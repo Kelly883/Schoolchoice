@@ -5,6 +5,7 @@ namespace App\Features\Admissions\Controllers;
 use App\Features\Admissions\Services\AdmissionsException;
 use App\Features\Admissions\Services\AdmissionsService;
 use App\Features\Documents\Services\PrivateDocumentStorage;
+use App\Features\Documents\Services\StorageQuota;
 use App\Features\Notifications\Services\NotificationService;
 use App\Features\Payments\Services\PaymentException;
 use App\Features\Payments\Services\PaymentPresenter;
@@ -44,17 +45,20 @@ class ApplicationController extends Controller
     /** CSV export of the filtered queue (admin only, formula-safe). */
     public function export(Request $request): StreamedResponse
     {
-        $applications = $this->admissions->filteredQuery($request)
+        // Chunked streaming: the queue can grow unboundedly, so the
+        // export never loads every application (with relations)
+        // into memory at once.
+        $count = $this->admissions->filteredQuery($request)->count();
+        $query = $this->admissions->filteredQuery($request)
             ->with(['desiredClass', 'feeInvoice', 'scheduleAssignments.slot'])
-            ->latest()
-            ->get();
+            ->latest();
 
-        $this->admissions->audit('admissions.applications_exported', $applications->first() ?? new Application, $request->user()?->id, [
-            'count' => $applications->count(),
+        $this->admissions->audit('admissions.applications_exported', new Application, $request->user()?->id, [
+            'count' => $count,
             'filters' => $request->only(['search', 'status', 'class_id', 'fee', 'schedule']),
         ], $request);
 
-        return response()->streamDownload(function () use ($applications) {
+        return response()->streamDownload(function () use ($query) {
             $out = fopen('php://output', 'w');
             $row = fn (array $cells) => fputcsv($out, array_map(
                 fn ($c) => AdmissionsService::csvCell($c),
@@ -65,7 +69,7 @@ class ApplicationController extends Controller
                 'Applicant phone', 'Desired class', 'Status', 'Fee status', 'Fee amount (NGN)',
                 'Schedule', 'Submitted at',
             ]);
-            foreach ($applications as $application) {
+            foreach ($query->lazyById(200) as $application) {
                 $fee = $this->admissions->feeStatus($application);
                 $schedule = $application->scheduleAssignments
                     ->where('status', 'assigned')
@@ -79,7 +83,7 @@ class ApplicationController extends Controller
                     $application->applicant_phone,
                     $application->desiredClass
                         ? trim($application->desiredClass->name . ' ' . ($application->desiredClass->section ?? ''))
-                        : '',
+                        : ($application->desired_class_name ?? ''),
                     $application->status,
                     $fee['status'],
                     $fee['amount'] ?? '',
@@ -122,6 +126,13 @@ class ApplicationController extends Controller
             'child_dob' => 'required|date',
             'child_gender' => 'required|in:male,female',
             'desired_class_id' => 'nullable|integer|exists:classes,id',
+            // Grade chosen by name when no class row is referenced;
+            // address/current school/interest are stored and shown
+            // in admin review — nothing the form collects is dropped.
+            'desired_class_name' => 'nullable|string|in:' . implode(',', AdmissionsService::GRADE_OPTIONS),
+            'applicant_address' => 'nullable|string|max:1000',
+            'current_school' => 'nullable|string|max:255',
+            'interested_subject' => 'nullable|string|max:100',
         ]);
 
         $trackingToken = $this->admissions->newTrackingToken();
@@ -170,6 +181,10 @@ class ApplicationController extends Controller
             'child_dob' => 'sometimes|date',
             'child_gender' => 'sometimes|in:male,female',
             'desired_class_id' => 'nullable|integer|exists:classes,id',
+            'desired_class_name' => 'nullable|string|in:' . implode(',', AdmissionsService::GRADE_OPTIONS),
+            'applicant_address' => 'nullable|string|max:1000',
+            'current_school' => 'nullable|string|max:255',
+            'interested_subject' => 'nullable|string|max:100',
         ]);
 
         if (isset($validated['applicant_email'])) {
@@ -186,6 +201,93 @@ class ApplicationController extends Controller
             'message' => 'Application updated.',
             'data' => $this->admissions->present($application->fresh(), admin: true),
         ]);
+    }
+
+    /**
+     * Public class options for the apply form: real class rows when
+     * the school has created them (submit desired_class_id), plus
+     * the canonical grade ladder (submit desired_class_name) so
+     * every grade — Primary 4-6, JSS 3, SSS 2-3 included — is
+     * always selectable and stored.
+     */
+    public function classOptions(): JsonResponse
+    {
+        $classes = \App\Models\SchoolClass::query()
+            ->orderBy('name')->orderBy('section')
+            ->get(['id', 'name', 'section'])
+            ->map(fn ($c) => [
+                'id' => $c->id,
+                'name' => $c->name,
+                'section' => $c->section,
+                'label' => trim($c->name . ' ' . ($c->section ?? '')),
+            ])->values();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'classes' => $classes,
+                'grades' => AdmissionsService::GRADE_OPTIONS,
+            ],
+        ]);
+    }
+
+    /**
+     * Applicant document upload (tracking-credential authenticated,
+     * NOT admin-only): the parent who applied can attach birth
+     * certificate / report card etc. from the apply confirmation or
+     * tracking page. Private disk, same restrictions as admin
+     * uploads, quota-checked, visible in admin review.
+     */
+    public function uploadDocumentPublic(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'application_number' => 'required|string',
+            'applicant_email' => 'nullable|email',
+            'tracking_token' => 'nullable|string|max:255',
+            'document_type' => 'required|string|max:50',
+            'file' => PrivateDocumentStorage::fileRules(),
+        ]);
+
+        $application = $this->trackingApplication($request, $validated);
+        if (!$application) {
+            return $this->notFound();
+        }
+        if (in_array($application->status, ['rejected', 'enrolled'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Documents can no longer be added to this application. Please contact the school office.',
+            ], 422);
+        }
+
+        StorageQuota::assertCanStore(null, (int) $request->file('file')->getSize());
+
+        StorageQuota::assertCanStore($request->user()?->id, (int) $request->file('file')->getSize());
+
+        $stored = app(PrivateDocumentStorage::class)
+            ->store($request->file('file'), 'documents/applications');
+
+        $document = ApplicationDocument::create([
+            'application_id' => $application->id,
+            'document_type' => $validated['document_type'],
+            'file_path' => $stored['file_path'],
+            'file_name' => $stored['file_name'],
+            'file_size' => $stored['file_size'],
+            'mime_type' => $stored['mime_type'],
+            'uploaded_by' => null,
+            'uploaded_at' => now(),
+            'verification_status' => 'pending',
+        ]);
+
+        $this->admissions->audit('admissions.applicant_document_uploaded', $application, null, [
+            'document_id' => $document->id,
+            'document_type' => $document->document_type,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Document uploaded.',
+            'data' => $document,
+        ], 201);
     }
 
     public function uploadDocument(Request $request, int $id): JsonResponse
@@ -488,6 +590,9 @@ class ApplicationController extends Controller
         $validated = $request->validate([
             'class_id' => 'nullable|integer|exists:classes,id',
             'resend_setup' => 'sometimes|boolean',
+            // Optional student login to provision/link at conversion;
+            // sets students.user_id (see AdmissionsService::convert).
+            'student_email' => 'nullable|email|max:255',
         ]);
 
         try {
@@ -496,6 +601,7 @@ class ApplicationController extends Controller
                 $request->user(),
                 isset($validated['class_id']) ? (int) $validated['class_id'] : null,
                 $request->boolean('resend_setup'),
+                $validated['student_email'] ?? null,
             );
         } catch (AdmissionsException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], $e->status);
@@ -525,6 +631,11 @@ class ApplicationController extends Controller
                     'email' => $result['user']->email,
                     'role' => $result['user']->role,
                     'email_verified' => (bool) $result['user']->email_verified_at,
+                ] : null,
+                'student_user' => ($result['student_user'] ?? null) ? [
+                    'id' => $result['student_user']->id,
+                    'email' => $result['student_user']->email,
+                    'role' => $result['student_user']->role,
                 ] : null,
                 'already_enrolled' => $result['already_enrolled'],
                 'setup_email_sent' => $result['setup_email_sent'],

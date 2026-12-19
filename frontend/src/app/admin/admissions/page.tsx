@@ -18,6 +18,7 @@ import {
 import { admissionsService, type ApplicationListParams } from '@/lib/api/admissions';
 import { parseApiError } from '@/lib/api/errors';
 import { peopleService, type ClassOption } from '@/lib/api/people';
+import { documentsService } from '@/lib/api/documents';
 import { formatDate, formatMoney } from '@/lib/utils/money';
 import { ErrorState, LoadingState, Pagination } from '@/features/payments/ui';
 import type {
@@ -123,6 +124,7 @@ export default function AdmissionsPage() {
   const [communications, setCommunications] = useState<ApplicationCommunication[]>([]);
   const [assignSlotId, setAssignSlotId] = useState('');
   const [convertClassId, setConvertClassId] = useState('');
+  const [convertStudentEmail, setConvertStudentEmail] = useState('');
   const [messageForm, setMessageForm] = useState({ template: 'custom', subject: '', body: '' });
   const [busy, setBusy] = useState('');
 
@@ -390,7 +392,9 @@ export default function AdmissionsPage() {
                               {application.application_number}
                               {application.desired_class
                                 ? ` · ${application.desired_class.name}`
-                                : ''}
+                                : application.desired_class_name
+                                  ? ` · ${application.desired_class_name}`
+                                  : ''}
                             </div>
                           </td>
                           <td>
@@ -485,6 +489,73 @@ export default function AdmissionsPage() {
                     {selected.applicant_name} · {selected.applicant_email} ·{' '}
                     {selected.applicant_phone}
                   </p>
+                  <dl className="grid gap-2 text-sm">
+                    <div>
+                      <dt className="text-neutral-500">Desired class</dt>
+                      <dd className="text-neutral-700">
+                        {selected.desired_class
+                          ? `${selected.desired_class.name}${selected.desired_class.section ? ` ${selected.desired_class.section}` : ''}`
+                          : (selected.desired_class_name ?? '—')}
+                      </dd>
+                    </div>
+                    {selected.applicant_address && (
+                      <div>
+                        <dt className="text-neutral-500">Address</dt>
+                        <dd className="text-neutral-700">{selected.applicant_address}</dd>
+                      </div>
+                    )}
+                    {selected.current_school && (
+                      <div>
+                        <dt className="text-neutral-500">Current school</dt>
+                        <dd className="text-neutral-700">{selected.current_school}</dd>
+                      </div>
+                    )}
+                    {selected.interested_subject && (
+                      <div>
+                        <dt className="text-neutral-500">Interested subject/program</dt>
+                        <dd className="text-neutral-700">{selected.interested_subject}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  <div className="space-y-2">
+                    <h3 className="font-semibold text-neutral-900">Applicant documents</h3>
+                    {selected.documents && selected.documents.length > 0 ? (
+                      <ul className="space-y-2 text-sm text-neutral-700">
+                        {selected.documents.map((doc) => (
+                          <li key={doc.id} className="flex flex-wrap items-center gap-2">
+                            <span>
+                              {doc.file_name} · {doc.document_type.replace(/_/g, ' ')} ·{' '}
+                              {doc.verification_status}
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                void runAction(`doc-${doc.id}`, async () => {
+                                  await documentsService.downloadAdminDocument({
+                                    id: doc.id,
+                                    source: 'application_document',
+                                    file_name: doc.file_name,
+                                  } as Parameters<
+                                    typeof documentsService.downloadAdminDocument
+                                  >[0]);
+                                  return 'Document downloaded.';
+                                })
+                              }
+                            >
+                              Download
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-sm text-neutral-500">
+                        No documents uploaded yet. Applicants can add them from
+                        the tracking page.
+                      </p>
+                    )}
+                  </div>
                   <div>{feeBadge(selected)}</div>
 
                   <div className="space-y-2">
@@ -619,6 +690,15 @@ export default function AdmissionsPage() {
                         }))}
                       />
                     )}
+                    <Input
+                      id="convert-student-email"
+                      label="Student login email (optional)"
+                      type="email"
+                      placeholder="student@example.com"
+                      value={convertStudentEmail}
+                      onChange={(e) => setConvertStudentEmail(e.target.value)}
+                      helperText="Creates/links the student's portal login at enrollment and emails setup links."
+                    />
                     <Button
                       type="button"
                       disabled={busy === 'convert' || selected.status === 'enrolled'}
@@ -627,6 +707,9 @@ export default function AdmissionsPage() {
                         void runAction('convert', async () => {
                           const result = await admissionsService.convertApplication(selected.id, {
                             ...(convertClassId ? { class_id: Number(convertClassId) } : {}),
+                            ...(convertStudentEmail.trim()
+                              ? { student_email: convertStudentEmail.trim() }
+                              : {}),
                           });
                           await refreshSelected(selected.id);
                           return result.already_enrolled

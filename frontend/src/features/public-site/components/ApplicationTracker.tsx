@@ -7,6 +7,7 @@ import { parseApiError } from '@/lib/api/errors';
 import { formatDate } from '@/lib/utils/money';
 import type { Application } from '@/types';
 import { ApplicationFeePanel } from './ApplicationFeePanel';
+import { ApplicationDocumentUpload } from './ApplicationDocumentUpload';
 
 const statusLabels: Record<Application['status'], string> = {
   pending: 'Pending review',
@@ -148,6 +149,16 @@ export function ApplicationTracker() {
                       {statusLabels[application.status] ?? application.status}
                     </dd>
                   </div>
+                  {(application.desired_class || application.desired_class_name) && (
+                    <div>
+                      <dt className="text-neutral-500">Desired class:</dt>
+                      <dd className="text-neutral-700">
+                        {application.desired_class
+                          ? `${application.desired_class.name}${application.desired_class.section ? ` ${application.desired_class.section}` : ''}`
+                          : application.desired_class_name}
+                      </dd>
+                    </div>
+                  )}
                   {application.submitted_at && (
                     <div>
                       <dt className="text-neutral-500">Submitted:</dt>
@@ -194,6 +205,19 @@ export function ApplicationTracker() {
                   </ul>
                 </div>
               )}
+
+              <ApplicationDocumentUpload
+                credentials={credentials}
+                documents={application.documents}
+                onUploaded={() => {
+                  void admissionsService
+                    .trackApplication(credentials)
+                    .then((r) => {
+                      if (r.data) setApplication(r.data);
+                    })
+                    .catch(() => {});
+                }}
+              />
 
               {application.letter_available && (
                 <div className="bg-green-50 rounded-lg p-4">

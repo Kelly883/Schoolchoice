@@ -183,5 +183,36 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('payment-verify', fn (Request $request) => [
             Limit::perMinute(30)->by($byUserOrIp($request))->response($tooMany),
         ]);
+
+        // Authenticated-abuse bounds (final audit): uploads,
+        // messaging and account-provisioning mail are per-user
+        // (IP fallback for the tracking-authenticated applicant
+        // upload, keyed with the application number so a shared
+        // school NAT does not pool every applicant together).
+        // Storage quotas (school settings) bound total bytes;
+        // these bound request rate.
+        RateLimiter::for('upload', fn (Request $request) => [
+            Limit::perMinute(20)->by(
+                $request->user()
+                    ? 'user:' . $request->user()->id
+                    : 'ip:' . $request->ip() . '|' . (is_string($request->input('application_number')) ? $request->input('application_number') : '')
+            )->response($tooMany),
+            Limit::perMinute(60)->by($request->ip())->response($tooMany),
+        ]);
+
+        RateLimiter::for('message-send', fn (Request $request) => [
+            Limit::perMinute(20)->by($byUserOrIp($request))->response($tooMany),
+        ]);
+
+        // Admin -> applicant email: each send is real mail to a
+        // third party, so bound it tighter than in-app messages.
+        RateLimiter::for('applicant-message', fn (Request $request) => [
+            Limit::perMinute(10)->by($byUserOrIp($request))->response($tooMany),
+        ]);
+
+        // Officer/student account provisioning + setup-email resend.
+        RateLimiter::for('account-provision', fn (Request $request) => [
+            Limit::perMinute(10)->by($byUserOrIp($request))->response($tooMany),
+        ]);
     }
 }

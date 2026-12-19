@@ -55,7 +55,7 @@ class AdmissionsTest extends TestCase
             'submitted_at' => now(),
         ]);
 
-        $response = $this->getJson('/api/v1/admissions/applications/track?application_number=APP-TEST123&applicant_email=john@example.com');
+        $response = $this->postJson('/api/v1/admissions/applications/track', ['application_number' => 'APP-TEST123', 'applicant_email' => 'john@example.com']);
 
         $response->assertOk();
         $response->assertJsonFragment(['application_number' => 'APP-TEST123']);

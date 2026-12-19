@@ -388,6 +388,7 @@ export default function TeacherAssignmentsPage() {
                   id="assignment-attachment"
                   ref={fileInputRef}
                   type="file"
+                  accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg"
                   className="input"
                   onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                 />

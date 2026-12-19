@@ -73,6 +73,8 @@ export default function AdminStudentsPage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [loginEmailByStudent, setLoginEmailByStudent] = useState<Record<number, string>>({});
+  const [loginBusyId, setLoginBusyId] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState('');
 
   const load = useCallback(async () => {
@@ -154,6 +156,43 @@ export default function AdminStudentsPage() {
       setFieldErrors(info.fieldErrors);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleProvisionLogin(student: Student) {
+    const email = (loginEmailByStudent[student.id] ?? '').trim();
+    if (!email) {
+      setDeleteError(`Enter an email to create/link ${student.name}'s student login.`);
+      return;
+    }
+    setLoginBusyId(student.id);
+    setDeleteError('');
+    try {
+      const result = await peopleService.provisionStudentAccount(student.id, email);
+      setNotice(
+        result.created
+          ? `Student login created for ${student.name}; setup emails sent to ${email}.`
+          : `Student login linked for ${student.name} (${email}).`
+      );
+      await load();
+    } catch (err) {
+      setDeleteError(parseApiError(err, 'Could not link the student login.').message);
+    } finally {
+      setLoginBusyId(null);
+    }
+  }
+
+  async function handleUnlinkLogin(student: Student) {
+    setLoginBusyId(student.id);
+    setDeleteError('');
+    try {
+      await peopleService.unlinkStudentAccount(student.id);
+      setNotice(`Student login unlinked for ${student.name}.`);
+      await load();
+    } catch (err) {
+      setDeleteError(parseApiError(err, 'Could not unlink the student login.').message);
+    } finally {
+      setLoginBusyId(null);
     }
   }
 
@@ -362,6 +401,7 @@ export default function AdminStudentsPage() {
                         <th>Admission no.</th>
                         <th>Class</th>
                         <th>Parent</th>
+                        <th>Student login</th>
                         <th>Status</th>
                         <th>Actions</th>
                       </tr>
@@ -382,6 +422,46 @@ export default function AdminStudentsPage() {
                             {student.parent
                               ? student.parent.name || `Parent #${student.parent.id}`
                               : '—'}
+                          </td>
+                          <td>
+                            {student.user ? (
+                              <div className="space-y-1">
+                                <div>{student.user.email}</div>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={loginBusyId === student.id}
+                                  onClick={() => void handleUnlinkLogin(student)}
+                                >
+                                  Unlink login
+                                </Button>
+                              </div>
+                            ) : (
+                              <div className="flex min-w-52 gap-2">
+                                <Input
+                                  label={`Login email for ${student.name}`}
+                                  name={`student-login-${student.id}`}
+                                  type="email"
+                                  placeholder="student@example.com"
+                                  value={loginEmailByStudent[student.id] ?? ''}
+                                  onChange={(e) =>
+                                    setLoginEmailByStudent({
+                                      ...loginEmailByStudent,
+                                      [student.id]: e.target.value,
+                                    })
+                                  }
+                                />
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={loginBusyId === student.id}
+                                  isLoading={loginBusyId === student.id}
+                                  onClick={() => void handleProvisionLogin(student)}
+                                >
+                                  Link login
+                                </Button>
+                              </div>
+                            )}
                           </td>
                           <td>
                             <Badge variant={student.status === 'active' ? 'success' : 'neutral'}>
@@ -423,12 +503,9 @@ export default function AdminStudentsPage() {
                                   the payload carries the parent's user id
                                   (parent.user_id; parent.id is the profile
                                   id, never a user id). */}
-                              {(student.parent?.user_id ?? student.user_id) != null && (
+                              {student.parent?.user_id != null && (
                                 <AccountStatusAction
-                                  userId={
-                                    (student.parent?.user_id ??
-                                      student.user_id) as number
-                                  }
+                                  userId={student.parent.user_id as number}
                                   knownStatus={knownAccountStatus(
                                     student.parent ?? student
                                   )}

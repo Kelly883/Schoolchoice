@@ -14,12 +14,12 @@ use App\Features\Assignments\Controllers\TeacherAssignmentController;
 
 Route::prefix('teacher')->middleware(['bearer', 'role:teacher'])->group(function () {
     Route::get('assignments', [TeacherAssignmentController::class, 'index']);
-    Route::post('assignments', [TeacherAssignmentController::class, 'store']);
+    Route::post('assignments', [TeacherAssignmentController::class, 'store'])->middleware('throttle:upload');
     Route::get('assignments/{id}', [TeacherAssignmentController::class, 'show'])->whereNumber('id');
     // POST alias so multipart attachment updates work from forms that
     // cannot send PATCH with files.
     Route::match(['patch', 'post'], 'assignments/{id}', [TeacherAssignmentController::class, 'update'])
-        ->whereNumber('id');
+        ->whereNumber('id')->middleware('throttle:upload');
     Route::delete('assignments/{id}', [TeacherAssignmentController::class, 'destroy'])->whereNumber('id');
     Route::post('assignments/{id}/publish', [TeacherAssignmentController::class, 'publish'])->whereNumber('id');
     Route::get('assignments/{id}/submissions', [TeacherAssignmentController::class, 'submissions'])->whereNumber('id');

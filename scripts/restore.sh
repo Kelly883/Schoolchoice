@@ -256,7 +256,11 @@ else
     echo "restore: database '$restore_db' already exists; pg_restore --clean will replace objects in the dump"
 fi
 
+# --single-transaction + --exit-on-error: a failed restore rolls
+# back whole instead of leaving a half-restored database that
+# looks usable.
 pg_restore --clean --if-exists --no-owner --no-privileges \
+    --single-transaction --exit-on-error \
     --dbname="$(conn_for_db "$restore_db")" \
     "$bundle_dir/database.dump"
 echo "restore: database restored into '$restore_db'"

@@ -3,6 +3,7 @@
 namespace App\Features\Documents\Controllers;
 
 use App\Features\Documents\Services\PrivateDocumentStorage;
+use App\Features\Documents\Services\StorageQuota;
 use App\Http\Controllers\Controller;
 use App\Models\Application;
 use App\Models\ApplicationDocument;
@@ -213,6 +214,7 @@ class DocumentController extends Controller
 
     private function createDocument(Request $request, array $validated, array $link): Document
     {
+        StorageQuota::assertCanStore($request->user()?->id, (int) $request->file('file')->getSize());
         $stored = $this->storage->store($request->file('file'), 'documents/portal');
 
         $document = Document::create([

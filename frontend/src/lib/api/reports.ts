@@ -44,7 +44,9 @@ async function downloadCsv(
     link.click();
     link.remove();
   } finally {
-    URL.revokeObjectURL(url);
+    // Delay revoke: revoking synchronously can cancel the
+    // download in some browsers before it starts.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
 

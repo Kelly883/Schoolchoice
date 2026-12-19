@@ -42,7 +42,8 @@ Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])-
     // Officer provisioning (admissions/finance officers only; the
     // controller refuses any other role). Same admin RBAC as above.
     Route::get('officers', [OfficerController::class, 'index']);
-    Route::post('officers', [OfficerController::class, 'store']);
+    Route::post('officers', [OfficerController::class, 'store'])->middleware('throttle:account-provision');
     Route::patch('officers/{id}', [OfficerController::class, 'update'])->whereNumber('id');
-    Route::post('officers/{id}/resend-setup', [OfficerController::class, 'resendSetup'])->whereNumber('id');
+    Route::post('officers/{id}/resend-setup', [OfficerController::class, 'resendSetup'])->whereNumber('id')
+        ->middleware('throttle:account-provision');
 });

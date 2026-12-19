@@ -2,6 +2,7 @@
 
 namespace App\Features\Fees\Controllers;
 
+use App\Support\AuditsActions;
 use App\Features\Payments\Services\PaymentPresenter;
 use App\Http\Controllers\Controller;
 use App\Models\FeeStructure;
@@ -10,6 +11,8 @@ use Illuminate\Http\Request;
 
 class FeeStructureController extends Controller
 {
+    use AuditsActions;
+
     /**
      * Public fee schedule for the admissions/fees page. Fee structures
      * have no draft state — every row is a live fee parents are invoiced
@@ -64,6 +67,7 @@ class FeeStructureController extends Controller
         $validated = $request->validate($this->rules());
 
         $fee = FeeStructure::create($validated);
+        $this->auditAction($request, 'fee_structure.created', $fee, null, $validated);
 
         return response()->json([
             'success' => true,
@@ -100,7 +104,9 @@ class FeeStructureController extends Controller
         }
 
         $validated = $request->validate($this->rules(partial: true));
+        $old = $fee->only(array_keys($validated));
         $fee->update($validated);
+        $this->auditAction($request, 'fee_structure.updated', $fee, $old, $validated);
 
         return response()->json([
             'success' => true,
@@ -126,7 +132,9 @@ class FeeStructureController extends Controller
             ], 422);
         }
 
+        $snapshot = $fee->only(['name', 'amount', 'class_id']);
         $fee->delete();
+        $this->auditAction(request(), 'fee_structure.deleted', $fee, $snapshot, null);
 
         return response()->json([
             'success' => true,

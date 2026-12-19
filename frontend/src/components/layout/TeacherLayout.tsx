@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import { ProtectedRoute } from '@/lib/auth/ProtectedRoute';
 import { settingsService, type SchoolSettings } from '@/lib/api/settings';
 import { useMobileDrawer } from './useMobileDrawer';
+import { NotificationBell } from '@/features/notifications/NotificationBell';
 
 const teacherNav = [
   { name: 'Dashboard', href: '/teacher', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
@@ -133,7 +134,7 @@ export function TeacherLayout({ children }: { children: React.ReactNode }) {
         </a>
         {/* Sidebar - Desktop */}
         <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-white border-r border-neutral-200">
-          <div className="h-16 flex items-center px-6 border-b border-neutral-200">{brand}</div>
+          <div className="h-16 flex items-center justify-between gap-2 px-6 border-b border-neutral-200">{brand}<NotificationBell href="/teacher/notifications" /></div>
           <nav className="flex-1 overflow-y-auto py-4 px-3">{navList}</nav>
           {contactBlock}
           {signOut}
@@ -157,6 +158,8 @@ export function TeacherLayout({ children }: { children: React.ReactNode }) {
               </button>
               {brand}
             </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <NotificationBell href="/teacher/notifications" />
             <button
               onClick={logout}
               className="text-neutral-600 hover:text-neutral-900 shrink-0"
@@ -171,6 +174,7 @@ export function TeacherLayout({ children }: { children: React.ReactNode }) {
                 />
               </svg>
             </button>
+            </div>
           </header>
 
           {/* Page content */}

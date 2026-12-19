@@ -21,6 +21,8 @@ class SchoolSetting extends Model
         'map_latitude',
         'map_longitude',
         'assignments_enabled',
+        'storage_quota_mb_per_user',
+        'storage_quota_mb_school',
     ];
 
     protected $casts = [
@@ -29,6 +31,8 @@ class SchoolSetting extends Model
         'map_latitude' => 'decimal:7',
         'map_longitude' => 'decimal:7',
         'assignments_enabled' => 'boolean',
+        'storage_quota_mb_per_user' => 'integer',
+        'storage_quota_mb_school' => 'integer',
     ];
 
     /** wa.me link for the configured number, or null when unset. */

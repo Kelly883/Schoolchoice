@@ -176,6 +176,12 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /api/v1/health
+    # Starter = 512 MB RAM: php-fpm is tuned down in envVars below
+    # (5 children x 256 MB memory_limit worst case, ~40-60 MB
+    # typical, plus 128 MB opcache + nginx). For a busier school,
+    # bump this service to the standard plan (2 GB, roughly 3x the
+    # starter price — check current Render pricing) and raise
+    # PHP_FPM_MAX_CHILDREN to 12-16; see DEPLOYMENT.md sizing.
     # Paid-plan feature. If unavailable on your plan, remove this and
     # set RUN_MIGRATIONS=true on this service only (single instance).
     preDeployCommand: php artisan migrate --force
@@ -199,6 +205,18 @@ services:
           name: schoolchoice-redis
           type: keyvalue
           property: connectionString
+      - key: PHP_FPM_MAX_CHILDREN
+        value: "5"
+      - key: PHP_FPM_START_SERVERS
+        value: "2"
+      - key: PHP_FPM_MIN_SPARE_SERVERS
+        value: "1"
+      - key: PHP_FPM_MAX_SPARE_SERVERS
+        value: "3"
+      # Health-endpoint version string; set to the release tag/SHA
+      # per deploy (falls back to RENDER_GIT_COMMIT when unset).
+      - key: APP_VERSION
+        sync: false
 
   # --- Queue worker (same image, command override) -------------------------
   # NOTE: Render disks attach to one service only, so the worker does

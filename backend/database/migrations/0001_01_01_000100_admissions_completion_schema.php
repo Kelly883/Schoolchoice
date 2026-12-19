@@ -159,6 +159,9 @@ return new class extends Migration
         }
 
         Schema::table('invoices', function (Blueprint $table) {
+            // Index first: SQLite refuses to drop a column an index
+            // still references (rollback failed there).
+            $table->dropIndex(['application_id', 'kind']);
             $table->dropForeign(['application_id']);
             $table->dropColumn(['application_id', 'kind', 'description']);
         });

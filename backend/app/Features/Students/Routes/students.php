@@ -9,4 +9,7 @@ Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])-
     Route::get('students/{id}', [StudentController::class, 'show'])->whereNumber('id');
     Route::put('students/{id}', [StudentController::class, 'update'])->whereNumber('id');
     Route::delete('students/{id}', [StudentController::class, 'destroy'])->whereNumber('id');
+    Route::post('students/{id}/account', [StudentController::class, 'provisionAccount'])->whereNumber('id')
+        ->middleware('throttle:account-provision');
+    Route::delete('students/{id}/account', [StudentController::class, 'unlinkAccount'])->whereNumber('id');
 });

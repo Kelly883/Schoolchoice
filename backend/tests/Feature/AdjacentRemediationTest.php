@@ -613,13 +613,13 @@ class AdjacentRemediationTest extends TestCase
         // Credit/refund actions are refused for refund-out records.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'credit', 'reason' => 'Wrong direction.',
+                'action' => 'credit', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'), 'reason' => 'Wrong direction.',
             ])->assertStatus(422);
 
         // Adjust accounts the 12k as processed gateway truth.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust', 'reason' => 'Gateway confirms refund paid out.',
+                'action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'), 'reason' => 'Gateway confirms refund paid out.',
             ])->assertOk()
             ->assertJsonPath('data.status', 'resolved_adjusted')
             ->assertJsonPath('data.refund.amount', '12000.00')

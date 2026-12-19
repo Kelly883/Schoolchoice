@@ -95,7 +95,7 @@ class EvidenceVarianceZeroCorrectionTest extends TestCase
     {
         return $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$recordId}/resolve",
-                array_merge(['action' => 'adjust'], $extra));
+                array_merge(['action' => 'adjust', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($recordId)->value('amount')], $extra));
     }
 
     // 1a: same instant, different created_at format, after adjustment.
@@ -279,7 +279,7 @@ class EvidenceVarianceZeroCorrectionTest extends TestCase
         $record = $this->flagged($payment)->firstOrFail();
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust_distinct',
+                'action' => 'adjust_distinct', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'),
                 'reason' => 'Gateway dashboard shows two separate refunds.',
             ])->assertOk();
         $this->assertSame('20000.00', (string) $invoice->fresh()->paid_amount);
@@ -440,7 +440,7 @@ class EvidenceVarianceZeroCorrectionTest extends TestCase
         // Credit/adjust are not truthful exits for a receivable.
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$excess->id}/resolve", [
-                'action' => 'credit',
+                'action' => 'credit', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($excess->id)->value('amount'),
             ])->assertStatus(422);
         $this->adjustRecord($admin, $excess->id)->assertStatus(422);
         $this->assertCount(1, $this->flagged($payment));
@@ -629,7 +629,7 @@ class EvidenceVarianceZeroCorrectionTest extends TestCase
             'pending', (string) $response->json('message'));
         $this->withHeaders($admin)
             ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
-                'action' => 'adjust_distinct', 'reason' => 'Distinct pending refund.',
+                'action' => 'adjust_distinct', 'expected_amount' => \App\Models\PaymentReconciliation::whereKey($record->id)->value('amount'), 'reason' => 'Distinct pending refund.',
             ])->assertStatus(422);
         $this->assertSame('20000.00', (string) $payment->fresh()->refunded_amount);
 

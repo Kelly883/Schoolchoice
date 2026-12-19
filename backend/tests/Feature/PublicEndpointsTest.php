@@ -167,15 +167,15 @@ class PublicEndpointsTest extends TestCase
         ]);
 
         // Number alone is not enough.
-        $this->getJson('/api/v1/admissions/applications/track?application_number=APP-TRACKME1')
+        $this->postJson('/api/v1/admissions/applications/track', ['application_number' => 'APP-TRACKME1'])
             ->assertUnprocessable();
 
         // Wrong email does not reveal the application.
-        $this->getJson('/api/v1/admissions/applications/track?application_number=APP-TRACKME1&applicant_email=other@example.com')
+        $this->postJson('/api/v1/admissions/applications/track', ['application_number' => 'APP-TRACKME1', 'applicant_email' => 'other@example.com'])
             ->assertNotFound();
 
         // Matching number + email (case-insensitive) works.
-        $this->getJson('/api/v1/admissions/applications/track?application_number=APP-TRACKME1&applicant_email=John@Example.com')
+        $this->postJson('/api/v1/admissions/applications/track', ['application_number' => 'APP-TRACKME1', 'applicant_email' => 'John@Example.com'])
             ->assertOk()
             ->assertJsonPath('data.application_number', 'APP-TRACKME1')
             ->assertJsonPath('data.status', 'pending');
