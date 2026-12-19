@@ -14,6 +14,12 @@ import {
   type VerifyPaymentResult,
 } from '@/lib/api/payments';
 import { formatMoney } from '@/lib/utils/money';
+import {
+  admissionsService,
+  clearPendingApplicationFee,
+  readPendingApplicationFee,
+} from '@/lib/api/admissions';
+import type { ApplicationFee } from '@/types';
 import { LoadingState } from '@/features/payments/ui';
 
 /**
@@ -36,6 +42,7 @@ type CallbackState =
   | { kind: 'signed-out'; reference: string }
   | { kind: 'unknown-gateway'; reference: string }
   | { kind: 'verified'; result: VerifyPaymentResult }
+  | { kind: 'fee-verified'; paymentStatus: string; fee: ApplicationFee }
   | { kind: 'error'; message: string };
 
 function gatewayFromReference(reference: string): PaymentGateway | null {
@@ -64,6 +71,43 @@ function CallbackContent() {
       setState({ kind: 'missing-reference' });
       return;
     }
+
+    // Application-fee payments are made by applicants without a login:
+    // verify them with the tracking credentials stored before the
+    // gateway redirect, instead of asking them to sign in.
+    const pendingFee = readPendingApplicationFee();
+    if (pendingFee && pendingFee.reference === reference) {
+      setState({ kind: 'verifying' });
+      try {
+        const result = await admissionsService.verifyApplicationFee(
+          {
+            applicationNumber: pendingFee.applicationNumber,
+            applicantEmail: pendingFee.applicantEmail,
+            trackingToken: pendingFee.trackingToken,
+          },
+          pendingFee.gateway,
+          reference
+        );
+        if (result.paymentStatus !== 'pending') {
+          clearPendingApplicationFee();
+        }
+        setState({
+          kind: 'fee-verified',
+          paymentStatus: result.paymentStatus,
+          fee: result.fee,
+        });
+      } catch (err) {
+        setState({
+          kind: 'error',
+          message: parseApiError(
+            err,
+            'We could not verify this payment just now.'
+          ).message,
+        });
+      }
+      return;
+    }
+
     if (!tokenStorage.get()) {
       setState({ kind: 'signed-out', reference });
       return;
@@ -178,6 +222,45 @@ function CallbackContent() {
                     View payment history
                   </Link>
                 </div>
+              </>
+            )}
+
+            {state.kind === 'fee-verified' && state.paymentStatus === 'successful' && (
+              <>
+                <Alert variant="success" title="Application fee paid">
+                  {formatMoney(state.fee?.amount)} received. Your application
+                  will now move to review.
+                </Alert>
+                <Link href="/admissions/track" className="btn-primary btn-md inline-flex">
+                  Track your application
+                </Link>
+              </>
+            )}
+
+            {state.kind === 'fee-verified' && state.paymentStatus === 'pending' && (
+              <>
+                <Alert variant="warning" title="Payment still processing">
+                  The provider has not confirmed this payment yet. Please check
+                  your application status again in a few minutes.
+                </Alert>
+                <div className="flex flex-col gap-2">
+                  <Button onClick={() => void verify()}>Check again</Button>
+                  <Link href="/admissions/track" className="btn-outline btn-md">
+                    Track your application
+                  </Link>
+                </div>
+              </>
+            )}
+
+            {state.kind === 'fee-verified' && state.paymentStatus === 'failed' && (
+              <>
+                <Alert variant="error" title="Payment failed">
+                  This payment was not successful and no amount has been
+                  applied. You can try again from the tracking page.
+                </Alert>
+                <Link href="/admissions/track" className="btn-primary btn-md inline-flex">
+                  Try paying again
+                </Link>
               </>
             )}
 

@@ -501,7 +501,9 @@ export default function AdminRefundsPage() {
                             <td>
                               {refund.requested_by_user
                                 ? `${refund.requested_by_user.name} (${refund.requested_by_user.role})`
-                                : `User #${refund.requested_by}`}
+                                : refund.requested_by
+                                  ? `User #${refund.requested_by}`
+                                  : 'System (automatic)'}
                             </td>
                             <td>
                               <div>{refund.reason}</div>

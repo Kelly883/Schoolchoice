@@ -81,6 +81,68 @@ export interface Term {
   is_current: boolean;
 }
 
+export type ApplicationStatus =
+  | 'pending'
+  | 'under_review'
+  | 'exam_scheduled'
+  | 'interview_scheduled'
+  | 'approved'
+  | 'rejected'
+  | 'waitlisted'
+  | 'enrolled';
+
+export interface ApplicationFee {
+  required: boolean;
+  status: 'not_required' | 'unpaid' | 'partial' | 'paid';
+  invoice_id: number | null;
+  amount: string | null;
+  paid_amount: string | null;
+  balance: string | null;
+  paid_at: string | null;
+}
+
+export interface ScheduleAssignment {
+  id: number;
+  application_id: number;
+  slot_id: number;
+  status: 'assigned' | 'completed' | 'no_show' | 'cancelled';
+  type: 'exam' | 'interview' | null;
+  title: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  venue: string | null;
+  notes: string | null;
+  assigned_at: string | null;
+}
+
+export interface AdmissionSlot {
+  id: number;
+  type: 'exam' | 'interview';
+  title: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  venue: string;
+  capacity: number;
+  seats_taken: number;
+  seats_available: number;
+  status: 'active' | 'cancelled';
+  notes: string | null;
+  created_at: string | null;
+}
+
+export interface ApplicationCommunication {
+  id: number;
+  application_id: number;
+  sent_by: number | null;
+  channel: string;
+  recipient_email: string;
+  subject: string;
+  body: string;
+  template: string | null;
+  status: 'queued' | 'failed';
+  created_at: string | null;
+}
+
 export interface Application {
   id: number;
   applicant_name: string;
@@ -89,8 +151,9 @@ export interface Application {
   child_name: string;
   child_dob: string;
   child_gender: 'male' | 'female';
-  desired_class_id?: number;
-  status: 'pending' | 'under_review' | 'approved' | 'rejected' | 'waitlisted';
+  desired_class_id?: number | null;
+  desired_class?: { id: number; name: string; section?: string | null } | null;
+  status: ApplicationStatus;
   application_number: string;
   submitted_at?: string;
   reviewed_by?: number;
@@ -98,6 +161,14 @@ export interface Application {
   decision?: string;
   decision_notes?: string;
   documents?: ApplicationDocument[];
+  fee?: ApplicationFee;
+  schedule?: ScheduleAssignment[];
+  letter_available?: boolean;
+  enrolled_student_id?: number | null;
+  enrolled_at?: string | null;
+  /** Present only in the submit response; shown to the applicant once. */
+  tracking_token?: string;
+  communications?: ApplicationCommunication[];
 }
 
 export interface ApplicationDocument {

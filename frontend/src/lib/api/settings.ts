@@ -12,6 +12,28 @@ export interface SchoolSettings {
    * older backend payload degrades to "disabled", never to enabled.
    */
   refunds_enabled?: boolean;
+  /**
+   * Assignments feature switch (default true). Optional so an older
+   * backend payload degrades to "enabled"; only an explicit false
+   * hides assignment entry points.
+   */
+  assignments_enabled?: boolean;
+  /** Application fee (admin-configured; zero/disabled = no fee). */
+  application_fee_enabled?: boolean;
+  application_fee_amount?: string;
+  application_fee_required?: boolean;
+  /** Admission-letter branding. */
+  logo_url?: string | null;
+  brand_primary_color?: string | null;
+  brand_secondary_color?: string | null;
+  admission_letter_body?: string | null;
+  /** Public-site contact channels (derived URLs null = hidden). */
+  whatsapp_number?: string | null;
+  whatsapp_url?: string | null;
+  map_latitude?: number | null;
+  map_longitude?: number | null;
+  map_embed_url?: string | null;
+  map_link_url?: string | null;
   updated_at: string | null;
 }
 
@@ -20,6 +42,16 @@ export interface SchoolSettingsInput {
   contact_email: string | null;
   contact_phone: string | null;
   address: string | null;
+  application_fee_enabled?: boolean;
+  application_fee_amount?: number;
+  assignments_enabled?: boolean;
+  logo_url?: string | null;
+  brand_primary_color?: string | null;
+  brand_secondary_color?: string | null;
+  admission_letter_body?: string | null;
+  whatsapp_number?: string | null;
+  map_latitude?: number | null;
+  map_longitude?: number | null;
 }
 
 export interface UserProfile {

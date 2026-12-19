@@ -8,7 +8,22 @@ import { parseApiError } from '@/lib/api/errors';
 import { settingsService } from '@/lib/api/settings';
 
 export default function AdminSettingsPage() {
-  const [form, setForm] = useState({ school_name: '', contact_email: '', contact_phone: '', address: '' });
+  const [form, setForm] = useState({
+    school_name: '',
+    contact_email: '',
+    contact_phone: '',
+    address: '',
+    application_fee_enabled: false,
+    application_fee_amount: '',
+    assignments_enabled: true,
+    logo_url: '',
+    brand_primary_color: '',
+    brand_secondary_color: '',
+    admission_letter_body: '',
+    whatsapp_number: '',
+    map_latitude: '',
+    map_longitude: '',
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +40,18 @@ export default function AdminSettingsPage() {
         contact_email: settings.contact_email ?? '',
         contact_phone: settings.contact_phone ?? '',
         address: settings.address ?? '',
+        application_fee_enabled: settings.application_fee_enabled ?? false,
+        application_fee_amount: settings.application_fee_amount ?? '',
+        assignments_enabled: settings.assignments_enabled ?? true,
+        logo_url: settings.logo_url ?? '',
+        brand_primary_color: settings.brand_primary_color ?? '',
+        brand_secondary_color: settings.brand_secondary_color ?? '',
+        admission_letter_body: settings.admission_letter_body ?? '',
+        whatsapp_number: settings.whatsapp_number ?? '',
+        map_latitude:
+          settings.map_latitude != null ? String(settings.map_latitude) : '',
+        map_longitude:
+          settings.map_longitude != null ? String(settings.map_longitude) : '',
       });
     } catch (err) {
       setError(parseApiError(err, 'Could not load school settings.').message);
@@ -52,12 +79,38 @@ export default function AdminSettingsPage() {
         contact_email: form.contact_email.trim() || null,
         contact_phone: form.contact_phone.trim() || null,
         address: form.address.trim() || null,
+        application_fee_enabled: form.application_fee_enabled,
+        application_fee_amount: Number(form.application_fee_amount) || 0,
+        assignments_enabled: form.assignments_enabled,
+        logo_url: form.logo_url.trim() || null,
+        brand_primary_color: form.brand_primary_color.trim() || null,
+        brand_secondary_color: form.brand_secondary_color.trim() || null,
+        admission_letter_body: form.admission_letter_body.trim() || null,
+        whatsapp_number: form.whatsapp_number.trim() || null,
+        map_latitude: form.map_latitude.trim()
+          ? Number(form.map_latitude)
+          : null,
+        map_longitude: form.map_longitude.trim()
+          ? Number(form.map_longitude)
+          : null,
       });
       setForm({
         school_name: updated.school_name,
         contact_email: updated.contact_email ?? '',
         contact_phone: updated.contact_phone ?? '',
         address: updated.address ?? '',
+        application_fee_enabled: updated.application_fee_enabled ?? false,
+        application_fee_amount: updated.application_fee_amount ?? '',
+        assignments_enabled: updated.assignments_enabled ?? true,
+        logo_url: updated.logo_url ?? '',
+        brand_primary_color: updated.brand_primary_color ?? '',
+        brand_secondary_color: updated.brand_secondary_color ?? '',
+        admission_letter_body: updated.admission_letter_body ?? '',
+        whatsapp_number: updated.whatsapp_number ?? '',
+        map_latitude:
+          updated.map_latitude != null ? String(updated.map_latitude) : '',
+        map_longitude:
+          updated.map_longitude != null ? String(updated.map_longitude) : '',
       });
       setSaved(true);
     } catch (err) {
@@ -126,6 +179,149 @@ export default function AdminSettingsPage() {
                   error={fieldErrors.address}
                   rows={3}
                 />
+                <fieldset className="space-y-4 border-t border-neutral-200 pt-4">
+                  <legend className="text-sm font-semibold text-neutral-900">
+                    Public website
+                  </legend>
+                  <Input
+                    label="WhatsApp number (international format)"
+                    name="whatsapp_number"
+                    type="tel"
+                    value={form.whatsapp_number}
+                    onChange={(e) =>
+                      setForm({ ...form, whatsapp_number: e.target.value })
+                    }
+                    error={fieldErrors.whatsapp_number}
+                    placeholder="+2348012345678"
+                  />
+                  <p className="text-xs text-neutral-500">
+                    Shows a WhatsApp chat button on the public website.
+                    Leave blank to hide it.
+                  </p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Map latitude (optional)"
+                      name="map_latitude"
+                      type="number"
+                      step="any"
+                      min="-90"
+                      max="90"
+                      value={form.map_latitude}
+                      onChange={(e) =>
+                        setForm({ ...form, map_latitude: e.target.value })
+                      }
+                      error={fieldErrors.map_latitude}
+                      placeholder="6.5244000"
+                    />
+                    <Input
+                      label="Map longitude (optional)"
+                      name="map_longitude"
+                      type="number"
+                      step="any"
+                      min="-180"
+                      max="180"
+                      value={form.map_longitude}
+                      onChange={(e) =>
+                        setForm({ ...form, map_longitude: e.target.value })
+                      }
+                      error={fieldErrors.map_longitude}
+                      placeholder="3.3792000"
+                    />
+                  </div>
+                  <p className="text-xs text-neutral-500">
+                    Precise pin for the contact-page map. Enter both or
+                    leave both blank to map the address above instead.
+                  </p>
+                </fieldset>
+                <fieldset className="space-y-4 border-t border-neutral-200 pt-4">
+                  <legend className="text-sm font-semibold text-neutral-900">
+                    Admissions
+                  </legend>
+                  <label className="flex items-center gap-2 text-sm text-neutral-700">
+                    <input
+                      type="checkbox"
+                      checked={form.application_fee_enabled}
+                      onChange={(e) =>
+                        setForm({ ...form, application_fee_enabled: e.target.checked })
+                      }
+                    />
+                    Charge an application fee (payable after submission, before review)
+                  </label>
+                  <Input
+                    label="Application fee amount (NGN)"
+                    name="application_fee_amount"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.application_fee_amount}
+                    onChange={(e) => setForm({ ...form, application_fee_amount: e.target.value })}
+                    error={fieldErrors.application_fee_amount}
+                  />
+                  <p className="text-xs text-neutral-500">
+                    Zero or disabled means no fee. Changing the amount never
+                    reprices applications already submitted.
+                  </p>
+                </fieldset>
+                <fieldset className="space-y-4 border-t border-neutral-200 pt-4">
+                  <legend className="text-sm font-semibold text-neutral-900">
+                    Assignments
+                  </legend>
+                  <label className="flex items-center gap-2 text-sm text-neutral-700">
+                    <input
+                      type="checkbox"
+                      checked={form.assignments_enabled}
+                      onChange={(e) =>
+                        setForm({ ...form, assignments_enabled: e.target.checked })
+                      }
+                    />
+                    Enable assignments for teachers, students and parents
+                  </label>
+                  <p className="text-xs text-neutral-500">
+                    When off, assignment entry points are hidden in the
+                    teacher, student and parent portals. Existing
+                    assignments and submissions are kept.
+                  </p>
+                </fieldset>
+                <fieldset className="space-y-4 border-t border-neutral-200 pt-4">
+                  <legend className="text-sm font-semibold text-neutral-900">
+                    Admission letter branding
+                  </legend>
+                  <Input
+                    label="Logo URL"
+                    name="logo_url"
+                    value={form.logo_url}
+                    onChange={(e) => setForm({ ...form, logo_url: e.target.value })}
+                    error={fieldErrors.logo_url}
+                    placeholder="https://… or /logo.png"
+                  />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Primary colour"
+                      name="brand_primary_color"
+                      value={form.brand_primary_color}
+                      onChange={(e) => setForm({ ...form, brand_primary_color: e.target.value })}
+                      error={fieldErrors.brand_primary_color}
+                      placeholder="#1d4ed8"
+                    />
+                    <Input
+                      label="Secondary colour"
+                      name="brand_secondary_color"
+                      value={form.brand_secondary_color}
+                      onChange={(e) => setForm({ ...form, brand_secondary_color: e.target.value })}
+                      error={fieldErrors.brand_secondary_color}
+                      placeholder="#0f172a"
+                    />
+                  </div>
+                  <Textarea
+                    label="Admission letter body (optional)"
+                    name="admission_letter_body"
+                    value={form.admission_letter_body}
+                    onChange={(e) => setForm({ ...form, admission_letter_body: e.target.value })}
+                    error={fieldErrors.admission_letter_body}
+                    rows={4}
+                    placeholder="Leave blank for the default offer wording."
+                  />
+                </fieldset>
                 <Button type="submit" isLoading={saving}>
                   Save settings
                 </Button>

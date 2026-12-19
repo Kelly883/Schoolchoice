@@ -7,7 +7,7 @@ import { getPublicGallery, pageMetadata } from '@/lib/public-site';
 
 export const metadata = pageMetadata({
   title: 'Gallery',
-  description: 'Photos from school life — classrooms, events, sports and celebrations.',
+  description: 'Photos and videos from school life — classrooms, events, sports and celebrations.',
   path: '/gallery',
 });
 
@@ -19,7 +19,7 @@ export default async function GalleryPage() {
       <div className="container-wide section">
         <PageHeader
           title="Gallery"
-          subtitle="Moments from school life — classrooms, events, sports and celebrations."
+          subtitle="Moments from school life — classrooms, events, sports and celebrations, in photos and video."
         />
 
         {!gallery.ok ? (
@@ -30,8 +30,8 @@ export default async function GalleryPage() {
         ) : gallery.data.length === 0 ? (
           <EmptyState
             headingLevel={2}
-            title="No photos published yet"
-            description="Photos from school events and activities will appear here once the school publishes them. Book a tour to see the campus in person."
+            title="Nothing published yet"
+            description="Photos and videos from school events and activities will appear here once the school publishes them. Book a tour to see the campus in person."
             action={
               <Link href="/school-tour" className="btn-primary btn-sm">
                 Book a School Tour
@@ -43,15 +43,33 @@ export default async function GalleryPage() {
             {gallery.data.map((item) => (
               <li key={item.id}>
                 <figure className="card overflow-hidden h-full">
-                  {/* CMS-uploaded image on the school API host; next/image
-                      remote patterns are deploy-configured, so use <img>. */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={item.image_url}
-                    alt={item.caption || item.title}
-                    className="w-full h-64 object-cover"
-                    loading="lazy"
-                  />
+                  {item.media_type === 'video' && item.video_embed_url ? (
+                    /* Server-allowlisted YouTube/Vimeo embed only;
+                       the raw pasted URL is never iframed. */
+                    <iframe
+                      src={item.video_embed_url}
+                      title={item.title}
+                      className="w-full h-64"
+                      loading="lazy"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  ) : item.image_url ? (
+                    /* CMS-uploaded image on the school API host; next/image
+                        remote patterns are deploy-configured, so use <img>. */
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={item.image_url}
+                      alt={item.caption || item.title}
+                      className="w-full h-64 object-cover"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="flex h-64 items-center justify-center bg-neutral-100 text-neutral-500">
+                      Video unavailable
+                    </div>
+                  )}
                   <figcaption className="card-padded">
                     <h2 className="text-lg font-semibold text-neutral-900">
                       {item.title}

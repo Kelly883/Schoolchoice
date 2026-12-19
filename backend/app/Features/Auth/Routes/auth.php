@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Features\Auth\Controllers\AdminUserController;
 use App\Features\Auth\Controllers\AuthController;
+use App\Features\Auth\Controllers\OfficerController;
 
 Route::prefix('auth')->group(function () {
     // Register sends verification mail, so it draws on the shared
@@ -37,4 +38,11 @@ Route::prefix('auth')->group(function () {
 Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])->group(function () {
     Route::post('users/{id}/disable', [AdminUserController::class, 'disable'])->whereNumber('id');
     Route::post('users/{id}/enable', [AdminUserController::class, 'enable'])->whereNumber('id');
+
+    // Officer provisioning (admissions/finance officers only; the
+    // controller refuses any other role). Same admin RBAC as above.
+    Route::get('officers', [OfficerController::class, 'index']);
+    Route::post('officers', [OfficerController::class, 'store']);
+    Route::patch('officers/{id}', [OfficerController::class, 'update'])->whereNumber('id');
+    Route::post('officers/{id}/resend-setup', [OfficerController::class, 'resendSetup'])->whereNumber('id');
 });

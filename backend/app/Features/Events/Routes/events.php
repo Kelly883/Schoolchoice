@@ -21,6 +21,8 @@ Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])-
     // Multipart updates (image upload) arrive as POST + _method=PUT;
     // Laravel's method spoofing routes them to update() above.
     Route::delete('events/{id}', [EventController::class, 'destroy'])->whereNumber('id');
+    // Admin calendar: all events (internal included) + term dates.
+    Route::get('calendar', [EventController::class, 'adminCalendar']);
 });
 
 // Parent calendar: public events + term dates.

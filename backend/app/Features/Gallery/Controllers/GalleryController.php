@@ -2,6 +2,7 @@
 
 namespace App\Features\Gallery\Controllers;
 
+use App\Features\Gallery\Services\GalleryPresenter;
 use App\Http\Controllers\Controller;
 use App\Models\Gallery;
 use Illuminate\Http\JsonResponse;
@@ -22,7 +23,8 @@ class GalleryController extends Controller
 
         $items = $query->orderBy('uploaded_at', 'desc')
             ->limit(100)
-            ->get();
+            ->get()
+            ->map(fn (Gallery $g) => GalleryPresenter::present($g));
 
         return response()->json([
             'success' => true,
@@ -38,7 +40,8 @@ class GalleryController extends Controller
         $items = Gallery::where('is_featured', true)
             ->orderBy('uploaded_at', 'desc')
             ->limit(12)
-            ->get();
+            ->get()
+            ->map(fn (Gallery $g) => GalleryPresenter::present($g));
 
         return response()->json([
             'success' => true,
@@ -62,7 +65,7 @@ class GalleryController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $item,
+            'data' => GalleryPresenter::present($item),
         ]);
     }
 }

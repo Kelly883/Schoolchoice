@@ -2,7 +2,17 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Features\Classes\Controllers\ClassController;
+use App\Features\Classes\Controllers\ClassOptionController;
 use App\Features\Classes\Controllers\SubjectController;
+
+// Scoped picker list: admissions officers need class names for the
+// admissions filter / conversion picker, but not the full admin
+// class record. Read-only, minimal fields.
+Route::prefix('admin')
+    ->middleware(['bearer', 'role:super_admin,school_admin,admissions_officer'])
+    ->group(function () {
+        Route::get('class-options', [ClassOptionController::class, 'index']);
+    });
 
 Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])->group(function () {
     Route::get('classes', [ClassController::class, 'index']);

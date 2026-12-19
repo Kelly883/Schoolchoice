@@ -13,6 +13,7 @@ import {
   Input,
   Spinner,
 } from '@/components/ui';
+import { NotificationPreferencesPanel } from '@/features/notifications/NotificationPreferencesPanel';
 import { parseApiError } from '@/lib/api/errors';
 import { PASSWORD_POLICY_HINT, validateNewPassword } from '@/lib/auth/password';
 import { teacherService } from '@/lib/api/teacher';
@@ -210,6 +211,7 @@ export default function TeacherSettingsPage() {
                 </form>
               </CardContent>
             </Card>
+            <NotificationPreferencesPanel />
           </>
         )}
       </div>

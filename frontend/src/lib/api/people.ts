@@ -60,7 +60,11 @@ async function getItem<T>(url: string, params?: Record<string, unknown>): Promis
   return unwrap(response.data as Envelope, 'Could not load record.') as T;
 }
 
-async function send<T>(method: 'post' | 'put', url: string, payload?: unknown): Promise<T> {
+async function send<T>(
+  method: 'post' | 'put' | 'patch',
+  url: string,
+  payload?: unknown
+): Promise<T> {
   const response = await api[method](url, payload);
   return unwrap(response.data as Envelope, 'Could not save.') as T;
 }
@@ -224,6 +228,61 @@ export interface TermInput {
   is_current?: boolean;
 }
 
+export interface ClassOption {
+  id: number;
+  name: string;
+  section: string | null;
+  academic_session_id: number | null;
+  students_count: number;
+}
+
+/**
+ * Admin parent directory row. `id` is the parent profile id;
+ * `user_id`/`user_status` are the login account (disable/enable).
+ */
+export interface ParentProfile {
+  id: number;
+  user_id: number;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  occupation: string | null;
+  user_status: string | null;
+  email_verified: boolean;
+  children_count: number | null;
+  created_at: string | null;
+}
+
+export interface ParentDetail extends ParentProfile {
+  children: Student[];
+}
+
+export interface ParentInput {
+  name?: string;
+  phone?: string | null;
+  address?: string | null;
+  occupation?: string | null;
+}
+
+export type OfficerRole = 'admissions_officer' | 'finance_officer';
+
+export interface Officer {
+  id: number;
+  name: string;
+  email: string;
+  role: OfficerRole;
+  status: string;
+  email_verified: boolean;
+  created_at: string | null;
+}
+
+export interface OfficerInput {
+  name: string;
+  email: string;
+  role: OfficerRole;
+}
+
 export interface ChildDetail extends Student {
   form_teacher: { id: number; name: string | null; email: string | null } | null;
   academic_session: AcademicSession | null;
@@ -289,7 +348,11 @@ export const peopleService = {
   deleteClass(id: number): Promise<void> {
     return remove(`/admin/classes/${id}`);
   },
-  async listSubjects(params?: { class_id?: number }): Promise<Subject[]> {
+  async listSubjects(params?: {
+    class_id?: number;
+    teacher_id?: number;
+    search?: string;
+  }): Promise<Subject[]> {
     return (await getList<Subject>('/admin/subjects', params)).items;
   },
   createSubject(input: SubjectInput): Promise<Subject> {
@@ -346,6 +409,50 @@ export const peopleService = {
       'post',
       `/admin/users/${userId}/${disabled ? 'disable' : 'enable'}`
     ) as Promise<{ id: number; status: string }>;
+  },
+
+  // Scoped class picker list (admins + admissions officers; minimal
+  // fields, no teacher contact details).
+  async listClassOptions(): Promise<ClassOption[]> {
+    return (await getList<ClassOption>('/admin/class-options')).items;
+  },
+
+  // Admin parent directory (super_admin / school_admin)
+  listParents(params?: {
+    search?: string;
+    status?: string;
+    page?: number;
+    per_page?: number;
+  }): Promise<PaginatedList<ParentProfile>> {
+    return getList('/admin/parents', params);
+  },
+  getParent(id: number): Promise<ParentDetail> {
+    return getItem(`/admin/parents/${id}`);
+  },
+  updateParent(id: number, input: ParentInput): Promise<ParentDetail> {
+    return send('patch', `/admin/parents/${id}`, input);
+  },
+
+  // Officer provisioning (super_admin / school_admin). Credentials go
+  // through the emailed verification + password-set flow.
+  async listOfficers(params?: {
+    search?: string;
+    role?: string;
+    status?: string;
+  }): Promise<Officer[]> {
+    return (await getList<Officer>('/admin/officers', params)).items;
+  },
+  createOfficer(input: OfficerInput): Promise<Officer> {
+    return send('post', '/admin/officers', input);
+  },
+  updateOfficer(
+    id: number,
+    input: { name?: string; role?: OfficerRole }
+  ): Promise<Officer> {
+    return send('patch', `/admin/officers/${id}`, input);
+  },
+  resendOfficerSetup(id: number): Promise<Officer> {
+    return send('post', `/admin/officers/${id}/resend-setup`);
   },
 
   // Parent

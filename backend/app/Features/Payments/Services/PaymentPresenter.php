@@ -72,6 +72,9 @@ class PaymentPresenter
         $data = [
             'id' => $invoice->id,
             'student_id' => $invoice->student_id,
+            'application_id' => $invoice->application_id ?? null,
+            'kind' => $invoice->kind ?? 'school_fee',
+            'description' => $invoice->description ?? null,
             'fee_structure_id' => $invoice->fee_structure_id,
             'amount' => self::money($invoice->amount),
             'paid_amount' => self::money($invoice->paid_amount ?? 0),

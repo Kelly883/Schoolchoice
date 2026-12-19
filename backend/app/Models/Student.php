@@ -22,6 +22,7 @@ class Student extends Model
         'status',
         'photo_url',
         'academic_session_id',
+        'application_id',
     ];
 
     protected $casts = [
@@ -56,6 +57,11 @@ class Student extends Model
     public function academicSession()
     {
         return $this->belongsTo(AcademicSession::class);
+    }
+
+    public function application()
+    {
+        return $this->belongsTo(Application::class);
     }
 
     public function invoices()

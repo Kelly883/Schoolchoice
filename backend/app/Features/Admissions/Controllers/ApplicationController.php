@@ -2,66 +2,115 @@
 
 namespace App\Features\Admissions\Controllers;
 
+use App\Features\Admissions\Services\AdmissionsException;
+use App\Features\Admissions\Services\AdmissionsService;
 use App\Features\Documents\Services\PrivateDocumentStorage;
+use App\Features\Notifications\Services\NotificationService;
+use App\Features\Payments\Services\PaymentException;
+use App\Features\Payments\Services\PaymentPresenter;
+use App\Features\Payments\Services\PaymentService;
 use App\Http\Controllers\Controller;
 use App\Models\Application;
 use App\Models\ApplicationDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ApplicationController extends Controller
 {
+    public function __construct(private AdmissionsService $admissions) {}
+
     /**
-     * List applications (admin only).
+     * Admin queue: search name/email/phone/child/number; filter
+     * status, class_id, fee (paid|unpaid|not_required), schedule
+     * (scheduled|unscheduled|exam|interview).
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Application::with('documents');
+        $perPage = min(100, max(1, (int) $request->query('per_page', 20)));
+        $paginator = $this->admissions->filteredQuery($request)
+            ->with(['documents', 'desiredClass', 'feeInvoice', 'scheduleAssignments.slot'])
+            ->latest()
+            ->paginate($perPage);
+        $paginator->getCollection()->transform(
+            fn (Application $a) => $this->admissions->present($a, admin: true)
+        );
 
-        if ($request->has('status')) {
-            $query->where('status', $request->status);
-        }
-
-        if ($request->has('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('applicant_name', 'like', "%{$search}%")
-                  ->orWhere('child_name', 'like', "%{$search}%")
-                  ->orWhere('application_number', 'like', "%{$search}%");
-            });
-        }
-
-        $applications = $query->latest()->paginate(20);
-
-        return response()->json([
-            'success' => true,
-            'data' => $applications,
-        ]);
+        return response()->json(['success' => true, 'data' => $paginator]);
     }
 
-    /**
-     * Get a single application.
-     */
+    /** CSV export of the filtered queue (admin only, formula-safe). */
+    public function export(Request $request): StreamedResponse
+    {
+        $applications = $this->admissions->filteredQuery($request)
+            ->with(['desiredClass', 'feeInvoice', 'scheduleAssignments.slot'])
+            ->latest()
+            ->get();
+
+        $this->admissions->audit('admissions.applications_exported', $applications->first() ?? new Application, $request->user()?->id, [
+            'count' => $applications->count(),
+            'filters' => $request->only(['search', 'status', 'class_id', 'fee', 'schedule']),
+        ], $request);
+
+        return response()->streamDownload(function () use ($applications) {
+            $out = fopen('php://output', 'w');
+            $row = fn (array $cells) => fputcsv($out, array_map(
+                fn ($c) => AdmissionsService::csvCell($c),
+                $cells,
+            ));
+            $row([
+                'Application number', 'Child name', 'Applicant name', 'Applicant email',
+                'Applicant phone', 'Desired class', 'Status', 'Fee status', 'Fee amount (NGN)',
+                'Schedule', 'Submitted at',
+            ]);
+            foreach ($applications as $application) {
+                $fee = $this->admissions->feeStatus($application);
+                $schedule = $application->scheduleAssignments
+                    ->where('status', 'assigned')
+                    ->map(fn ($a) => ($a->slot?->type ?? '') . ' ' . ($a->slot?->starts_at?->format('Y-m-d H:i') ?? '') . ' @ ' . ($a->slot?->venue ?? ''))
+                    ->implode('; ');
+                $row([
+                    $application->application_number,
+                    $application->child_name,
+                    $application->applicant_name,
+                    $application->applicant_email,
+                    $application->applicant_phone,
+                    $application->desiredClass
+                        ? trim($application->desiredClass->name . ' ' . ($application->desiredClass->section ?? ''))
+                        : '',
+                    $application->status,
+                    $fee['status'],
+                    $fee['amount'] ?? '',
+                    $schedule,
+                    $application->submitted_at?->toIso8601String() ?? '',
+                ]);
+            }
+            fclose($out);
+        }, 'admissions-applications.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     public function show(int $id): JsonResponse
     {
-        $application = Application::with('documents')->find($id);
-
+        $application = Application::with(['documents', 'desiredClass', 'feeInvoice', 'scheduleAssignments.slot'])->find($id);
         if (!$application) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Application not found.',
-            ], 404);
+            return $this->notFound();
         }
 
-        return response()->json([
-            'success' => true,
-            'data' => $application,
-        ]);
+        $data = $this->admissions->present($application, admin: true);
+        $data['communications'] = $application->communications()->latest()->get()
+            ->map(fn ($c) => $this->presentCommunication($c))->all();
+
+        return response()->json(['success' => true, 'data' => $data]);
     }
 
     /**
-     * Submit a new application (public).
+     * Submit a new application (public). Returns the application
+     * number and the tracking token (shown once; only its hash is
+     * stored) plus the application-fee state. When a fee is
+     * configured, its invoice is created here with the amount
+     * snapshotted from settings — pay-after-submit is the next step.
      */
     public function store(Request $request): JsonResponse
     {
@@ -75,37 +124,42 @@ class ApplicationController extends Controller
             'desired_class_id' => 'nullable|integer|exists:classes,id',
         ]);
 
-        do {
-            $applicationNumber = 'APP-' . strtoupper(Str::random(8));
-        } while (Application::where('application_number', $applicationNumber)->exists());
+        $trackingToken = $this->admissions->newTrackingToken();
 
-        $application = Application::create([
-            ...$validated,
-            'applicant_email' => strtolower(trim($validated['applicant_email'])),
-            'application_number' => $applicationNumber,
-            'status' => 'pending',
-            'submitted_at' => now(),
-        ]);
+        $application = DB::transaction(function () use ($validated, $trackingToken) {
+            do {
+                $applicationNumber = 'APP-' . strtoupper(Str::random(8));
+            } while (Application::where('application_number', $applicationNumber)->exists());
+
+            $application = Application::create([
+                ...$validated,
+                'applicant_email' => strtolower(trim($validated['applicant_email'])),
+                'application_number' => $applicationNumber,
+                'tracking_token_hash' => $this->admissions->hashTrackingToken($trackingToken),
+                'status' => 'pending',
+                'submitted_at' => now(),
+            ]);
+
+            $this->admissions->ensureFeeInvoice($application);
+
+            return $application;
+        });
+
+        $data = $this->admissions->present($application->fresh());
+        $data['tracking_token'] = $trackingToken;
 
         return response()->json([
             'success' => true,
             'message' => 'Application submitted successfully.',
-            'data' => $application,
+            'data' => $data,
         ], 201);
     }
 
-    /**
-     * Update an application (admin only).
-     */
     public function update(Request $request, int $id): JsonResponse
     {
         $application = Application::find($id);
-
         if (!$application) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Application not found.',
-            ], 404);
+            return $this->notFound();
         }
 
         $validated = $request->validate([
@@ -123,26 +177,22 @@ class ApplicationController extends Controller
         }
 
         $application->update($validated);
+        $this->admissions->audit('admissions.application_updated', $application, $request->user()?->id, [
+            'fields' => array_keys($validated),
+        ], $request);
 
         return response()->json([
             'success' => true,
             'message' => 'Application updated.',
-            'data' => $application,
+            'data' => $this->admissions->present($application->fresh(), admin: true),
         ]);
     }
 
-    /**
-     * Upload a document for an application.
-     */
     public function uploadDocument(Request $request, int $id): JsonResponse
     {
         $application = Application::find($id);
-
         if (!$application) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Application not found.',
-            ], 404);
+            return $this->notFound();
         }
 
         $validated = $request->validate([
@@ -176,91 +226,410 @@ class ApplicationController extends Controller
         ], 201);
     }
 
-    /**
-     * Get documents for an application.
-     */
     public function documents(int $id): JsonResponse
     {
         $application = Application::find($id);
-
         if (!$application) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Application not found.',
-            ], 404);
+            return $this->notFound();
         }
 
-        return response()->json([
-            'success' => true,
-            'data' => $application->documents,
-        ]);
+        return response()->json(['success' => true, 'data' => $application->documents]);
     }
 
     /**
-     * Update application status (admin only).
+     * Update application status (admin only). Review-stage statuses
+     * require a settled application fee; `enrolled` is reachable only
+     * through conversion, and an enrolled application cannot be moved
+     * back. Optional notify=true emails the applicant (template).
      */
     public function updateStatus(Request $request, int $id): JsonResponse
     {
         $application = Application::find($id);
-
         if (!$application) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Application not found.',
-            ], 404);
+            return $this->notFound();
         }
 
         $validated = $request->validate([
-            'status' => 'required|in:pending,under_review,approved,rejected,waitlisted',
+            'status' => 'required|in:' . implode(',', Application::ADMIN_SETTABLE_STATUSES),
             'decision_notes' => 'nullable|string',
+            'notify' => 'sometimes|boolean',
         ]);
 
+        if ($application->status === 'enrolled') {
+            return response()->json([
+                'success' => false,
+                'message' => 'This application has been converted to enrollment and its status can no longer be changed.',
+            ], 422);
+        }
+
+        if (in_array($validated['status'], AdmissionsService::FEE_GATED_STATUSES, true)
+            && !$this->admissions->feeSettled($application)) {
+            $fee = $this->admissions->feeStatus($application);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'The application fee (NGN ' . $fee['balance'] . ' outstanding) must be paid before this application can move to '
+                    . str_replace('_', ' ', $validated['status']) . '.',
+            ], 422);
+        }
+
+        $old = $application->status;
         $application->update([
             'status' => $validated['status'],
-            'decision_notes' => $validated['decision_notes'] ?? null,
+            'decision' => in_array($validated['status'], ['approved', 'rejected', 'waitlisted'], true)
+                ? $validated['status']
+                : $application->decision,
+            'decision_notes' => $validated['decision_notes'] ?? $application->decision_notes,
             'reviewed_by' => $request->user()->id,
             'reviewed_at' => now(),
         ]);
 
+        $this->admissions->audit('admissions.status_updated', $application, $request->user()->id, [
+            'from' => $old,
+            'to' => $validated['status'],
+        ], $request);
+
+        $emailedTemplate = false;
+        if ($request->boolean('notify')) {
+            $template = in_array($validated['status'], ['approved', 'rejected', 'waitlisted'], true)
+                ? 'decision' : 'status_change';
+            $message = $this->admissions->templateMessage($application->fresh(), $template);
+            $this->admissions->communicate($application, $request->user(), $message['subject'], $message['body'], $template);
+            $emailedTemplate = true;
+        }
+
+        // In-app + email notification on an actual status change
+        // (preference-respecting for account holders; direct email
+        // for applicants without an account). The template email
+        // above suppresses the duplicate email copy.
+        if ($old !== $validated['status']) {
+            app(NotificationService::class)->admissionsStatusChanged(
+                $application->fresh(),
+                $old,
+                $validated['status'],
+                alreadyEmailed: $emailedTemplate,
+            );
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Status updated.',
-            'data' => $application,
+            'data' => $this->admissions->present($application->fresh(), admin: true),
         ]);
     }
 
     /**
-     * Track an application (public). Both the application number AND the
-     * applicant email used at submission must match, so an application
-     * number alone cannot be used to read someone else's status.
+     * Track an application (public): application number + tracking
+     * token and/or applicant email. Shows fee state, schedule and
+     * whether the admission letter is available.
      */
     public function track(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'application_number' => 'required|string',
-            'applicant_email' => 'required|email',
+            'applicant_email' => 'nullable|email',
+            'tracking_token' => 'nullable|string|max:255',
         ]);
 
-        $application = Application::where('application_number', $validated['application_number'])
-            ->whereRaw('LOWER(applicant_email) = ?', [strtolower(trim($validated['applicant_email']))])
-            ->first();
-
+        $application = $this->trackingApplication($request, $validated);
         if (!$application) {
+            return $this->notFound();
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->admissions->present($application),
+        ]);
+    }
+
+    /**
+     * Start the application-fee checkout (public, tracking-credential
+     * authenticated). The amount is server-derived from the fee
+     * invoice; any client-supplied amount is ignored.
+     */
+    public function payFee(Request $request, PaymentService $payments): JsonResponse
+    {
+        $validated = $request->validate([
+            'application_number' => 'required|string',
+            'applicant_email' => 'nullable|email',
+            'tracking_token' => 'nullable|string|max:255',
+            'gateway' => 'required|in:paystack,flutterwave',
+        ]);
+
+        $application = $this->trackingApplication($request, $validated);
+        if (!$application) {
+            return $this->notFound();
+        }
+
+        $idempotencyKey = $request->header('Idempotency-Key');
+        if ($idempotencyKey !== null && strlen($idempotencyKey) > 255) {
             return response()->json([
                 'success' => false,
-                'message' => 'Application not found.',
-            ], 404);
+                'message' => 'Idempotency-Key is too long.',
+            ], 422);
+        }
+
+        try {
+            $result = $payments->initializeForApplication($application, $validated['gateway'], $idempotencyKey);
+        } catch (PaymentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->status);
         }
 
         return response()->json([
             'success' => true,
             'data' => [
-                'application_number' => $application->application_number,
-                'child_name' => $application->child_name,
-                'status' => $application->status,
-                'submitted_at' => $application->submitted_at,
-                'decision' => $application->decision,
+                'payment' => PaymentPresenter::payment($result['payment']),
+                'reference' => $result['payment']->gateway_reference,
+                'authorization_url' => $result['authorization_url'],
+                'fee' => $this->admissions->feeStatus($application->fresh()),
             ],
         ]);
+    }
+
+    /** Verify an application-fee payment (tracking-credential auth). */
+    public function verifyFee(Request $request, PaymentService $payments): JsonResponse
+    {
+        $validated = $request->validate([
+            'application_number' => 'required|string',
+            'applicant_email' => 'nullable|email',
+            'tracking_token' => 'nullable|string|max:255',
+            'gateway' => 'required|in:paystack,flutterwave',
+            'reference' => 'required|string|max:255',
+        ]);
+
+        $application = $this->trackingApplication($request, $validated);
+        if (!$application) {
+            return $this->notFound();
+        }
+
+        try {
+            $result = $payments->verifyForApplication($application, $validated['gateway'], $validated['reference']);
+        } catch (PaymentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->status);
+        }
+
+        $data = [
+            'payment' => PaymentPresenter::payment($result['payment']),
+            'fee' => $this->admissions->feeStatus($application->fresh()),
+            'receipt' => $result['receipt'] ? PaymentPresenter::receipt($result['receipt']) : null,
+        ];
+
+        if ($result['mismatch']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gateway amount or currency does not match this payment. It has been flagged for review and not credited.',
+                'data' => $data,
+            ], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $data]);
+    }
+
+    /** Admission letter for the applicant (tracking-credential auth). */
+    public function letterPublic(Request $request)
+    {
+        $validated = $request->validate([
+            'application_number' => 'required|string',
+            'applicant_email' => 'nullable|email',
+            'tracking_token' => 'nullable|string|max:255',
+        ]);
+
+        $application = $this->trackingApplication($request, $validated);
+        if (!$application) {
+            return $this->notFound();
+        }
+
+        return $this->letterResponse($application, null, $request);
+    }
+
+    /** Admission letter for admins. */
+    public function letterAdmin(Request $request, int $id)
+    {
+        $application = Application::find($id);
+        if (!$application) {
+            return $this->notFound();
+        }
+
+        return $this->letterResponse($application, $request->user()?->id, $request);
+    }
+
+    private function letterResponse(Application $application, ?int $actorId, Request $request)
+    {
+        if (!$application->isAccepted()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'An admission letter is available only for accepted applicants.',
+            ], 403);
+        }
+
+        $this->admissions->audit('admissions.letter_downloaded', $application, $actorId, [
+            'via' => $actorId ? 'admin' : 'tracking',
+        ], $request);
+
+        return response($this->admissions->letterHtml($application), 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="admission-letter-'
+                . $application->application_number . '.html"',
+        ]);
+    }
+
+    /**
+     * Convert an approved application to a student + parent account
+     * (admin only, idempotent). Optional class_id overrides the
+     * desired class; resend_setup re-sends the account-setup emails.
+     */
+    public function convert(Request $request, int $id): JsonResponse
+    {
+        $application = Application::find($id);
+        if (!$application) {
+            return $this->notFound();
+        }
+
+        $validated = $request->validate([
+            'class_id' => 'nullable|integer|exists:classes,id',
+            'resend_setup' => 'sometimes|boolean',
+        ]);
+
+        try {
+            $result = $this->admissions->convert(
+                $application,
+                $request->user(),
+                isset($validated['class_id']) ? (int) $validated['class_id'] : null,
+                $request->boolean('resend_setup'),
+            );
+        } catch (AdmissionsException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->status);
+        }
+
+        $student = $result['student'];
+
+        return response()->json([
+            'success' => true,
+            'message' => $result['already_enrolled']
+                ? 'This application was already converted; returning the existing enrollment.'
+                : 'Application converted to enrollment.',
+            'data' => [
+                'application' => $this->admissions->present($result['application'], admin: true),
+                'student' => [
+                    'id' => $student->id,
+                    'admission_number' => $student->admission_number,
+                    'first_name' => $student->first_name,
+                    'last_name' => $student->last_name,
+                    'class_id' => $student->class_id,
+                    'parent_id' => $student->parent_id,
+                    'status' => $student->status,
+                ],
+                'parent_user' => $result['user'] ? [
+                    'id' => $result['user']->id,
+                    'name' => $result['user']->name,
+                    'email' => $result['user']->email,
+                    'role' => $result['user']->role,
+                    'email_verified' => (bool) $result['user']->email_verified_at,
+                ] : null,
+                'already_enrolled' => $result['already_enrolled'],
+                'setup_email_sent' => $result['setup_email_sent'],
+            ],
+        ]);
+    }
+
+    /** Message the applicant: queued mail + recorded communication. */
+    public function message(Request $request, int $id): JsonResponse
+    {
+        $application = Application::find($id);
+        if (!$application) {
+            return $this->notFound();
+        }
+
+        $validated = $request->validate([
+            'template' => 'nullable|in:custom,status_change,decision,schedule',
+            'subject' => 'nullable|string|max:255',
+            'body' => 'nullable|string|max:10000',
+        ]);
+
+        $template = $validated['template'] ?? 'custom';
+        if ($template !== 'custom') {
+            $defaults = $this->admissions->templateMessage($application, $template);
+            $subject = trim((string) ($validated['subject'] ?? '')) ?: $defaults['subject'];
+            $body = trim((string) ($validated['body'] ?? '')) ?: $defaults['body'];
+        } else {
+            $subject = trim((string) ($validated['subject'] ?? ''));
+            $body = trim((string) ($validated['body'] ?? ''));
+            if ($subject === '' || $body === '') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'A subject and message body are required.',
+                ], 422);
+            }
+        }
+
+        $log = $this->admissions->communicate($application, $request->user(), $subject, $body, $template);
+        $this->admissions->audit('admissions.applicant_messaged', $application, $request->user()->id, [
+            'communication_id' => $log->id,
+            'template' => $template,
+            'status' => $log->status,
+        ], $request);
+
+        return response()->json([
+            'success' => $log->status === 'queued',
+            'message' => $log->status === 'queued'
+                ? 'Message queued to the applicant.'
+                : 'The message was recorded but could not be queued for sending.',
+            'data' => $this->presentCommunication($log),
+        ], $log->status === 'queued' ? 201 : 502);
+    }
+
+    public function communications(int $id): JsonResponse
+    {
+        $application = Application::find($id);
+        if (!$application) {
+            return $this->notFound();
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $application->communications()->latest()->get()
+                ->map(fn ($c) => $this->presentCommunication($c))->all(),
+        ]);
+    }
+
+    private function presentCommunication($communication): array
+    {
+        return [
+            'id' => $communication->id,
+            'application_id' => $communication->application_id,
+            'sent_by' => $communication->sent_by,
+            'channel' => $communication->channel,
+            'recipient_email' => $communication->recipient_email,
+            'subject' => $communication->subject,
+            'body' => $communication->body,
+            'template' => $communication->template,
+            'status' => $communication->status,
+            'created_at' => $communication->created_at?->toIso8601String(),
+        ];
+    }
+
+    private function trackingApplication(Request $request, array $validated): ?Application
+    {
+        // Application number alone is never enough (422, matching the
+        // pre-existing tracking contract); a wrong credential is 404.
+        if (empty($validated['applicant_email']) && empty($validated['tracking_token'])) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'applicant_email' => ['Provide your applicant email or tracking token as well as the application number.'],
+            ]);
+        }
+
+        return $this->admissions->authenticateTracking(
+            $validated['application_number'] ?? null,
+            $validated['applicant_email'] ?? null,
+            $validated['tracking_token'] ?? null,
+        );
+    }
+
+    private function notFound(): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => 'Application not found.',
+        ], 404);
     }
 }

@@ -50,7 +50,7 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
             : user?.role === 'parent'
               ? 'Go to parent dashboard'
               : user?.role === 'student'
-                ? 'About student access'
+                ? 'Go to student dashboard'
                 : homeHref === '/admin'
                   ? 'Go to admin dashboard'
                   : 'Go to school home';

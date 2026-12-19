@@ -11,6 +11,9 @@ class Invoice extends Model
 
     protected $fillable = [
         'student_id',
+        'application_id',
+        'kind',
+        'description',
         'fee_structure_id',
         'amount',
         'due_date',
@@ -49,6 +52,11 @@ class Invoice extends Model
     public function getBalanceAttribute(): string
     {
         return number_format($this->balanceKobo() / 100, 2, '.', '');
+    }
+
+    public function application()
+    {
+        return $this->belongsTo(Application::class);
     }
 
     public function payments()

@@ -55,7 +55,10 @@ export function ContactSection({ settings }: { settings: PublicSchoolSettings })
   };
 
   const hasContactDetails = Boolean(
-    settings.address || settings.contactPhone || settings.contactEmail
+    settings.address ||
+      settings.contactPhone ||
+      settings.contactEmail ||
+      settings.whatsappUrl
   );
 
   return (
@@ -82,6 +85,20 @@ export function ContactSection({ settings }: { settings: PublicSchoolSettings })
                     className="text-primary-600 hover:underline"
                   >
                     {settings.contactPhone}
+                  </a>
+                </p>
+              )}
+              {settings.whatsappUrl && (
+                <p>
+                  <strong>WhatsApp:</strong>
+                  <br />
+                  <a
+                    href={settings.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary-600 hover:underline"
+                  >
+                    Chat with the school office
                   </a>
                 </p>
               )}
@@ -118,6 +135,32 @@ export function ContactSection({ settings }: { settings: PublicSchoolSettings })
             </Link>
           </div>
         </div>
+
+        {settings.mapEmbedUrl && (
+          <div className="mb-6">
+            <h2 className="text-xl font-semibold text-neutral-900 mb-4">Find Us</h2>
+            <iframe
+              src={settings.mapEmbedUrl}
+              title={`Map to ${settings.schoolName}`}
+              className="h-72 w-full rounded-lg border border-neutral-200"
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+              allowFullScreen
+            />
+            {settings.mapLinkUrl && (
+              <p className="mt-2 text-sm">
+                <a
+                  href={settings.mapLinkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary-600 hover:underline"
+                >
+                  Open in Google Maps
+                </a>
+              </p>
+            )}
+          </div>
+        )}
 
         <div>
           <h2 className="text-xl font-semibold text-neutral-900 mb-4">Before You Write</h2>

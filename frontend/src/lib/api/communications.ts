@@ -148,7 +148,10 @@ export interface NewsInput {
 export interface GalleryItem {
   id: number;
   title: string;
-  image_url: string;
+  media_type: 'image' | 'video';
+  image_url: string | null;
+  video_url: string | null;
+  video_embed_url: string | null;
   caption: string | null;
   category: string | null;
   is_featured: boolean;
@@ -160,6 +163,8 @@ export interface GalleryInput {
   caption?: string | null;
   category?: string | null;
   is_featured: boolean;
+  media_type: 'image' | 'video';
+  video_url?: string | null;
   image?: File | null;
 }
 
@@ -200,8 +205,12 @@ async function getList<T>(url: string, fallback: string): Promise<T[]> {
   return Array.isArray(data) ? (data as T[]) : [];
 }
 
-async function getItem<T>(url: string, fallback: string): Promise<T> {
-  const response = await api.get(url);
+async function getItem<T>(
+  url: string,
+  fallback: string,
+  params?: Record<string, unknown>
+): Promise<T> {
+  const response = await api.get(url, { params });
   const data = unwrap<T | null>(response.data as Envelope, fallback);
   if (data === null || data === undefined) throw new Error(fallback);
   return data;
@@ -323,6 +332,14 @@ export const communicationsService = {
 
   getParentCalendar: () =>
     getItem<ParentCalendar>('/parent/calendar', 'Could not load the calendar.'),
+
+  /** Admin calendar: all events (internal included) + term dates. */
+  getAdminCalendar: (range?: { from?: string; to?: string }) =>
+    getItem<ParentCalendar>(
+      '/admin/calendar',
+      'Could not load the calendar.',
+      range
+    ),
 
   // ----- News --------------------------------------------------------------
 

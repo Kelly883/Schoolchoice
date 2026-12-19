@@ -7,6 +7,7 @@ import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Spinner
 import { parseApiError } from '@/lib/api/errors';
 import { PASSWORD_POLICY_HINT, validateNewPassword } from '@/lib/auth/password';
 import { settingsService } from '@/lib/api/settings';
+import { NotificationPreferencesPanel } from '@/features/notifications/NotificationPreferencesPanel';
 
 export default function ParentSettingsPage() {
   const [email, setEmail] = useState('');
@@ -215,6 +216,7 @@ export default function ParentSettingsPage() {
                 </form>
               </CardContent>
             </Card>
+            <NotificationPreferencesPanel />
           </>
         )}
       </div>

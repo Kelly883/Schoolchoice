@@ -113,6 +113,21 @@ class EventController extends Controller
      */
     public function calendar(Request $request): JsonResponse
     {
+        return $this->calendarFeed($request, publicOnly: true);
+    }
+
+    /**
+     * Admin calendar: ALL events (internal included) plus term dates,
+     * same shape/range rules as the parent feed. Route-enforced to
+     * super_admin / school_admin.
+     */
+    public function adminCalendar(Request $request): JsonResponse
+    {
+        return $this->calendarFeed($request, publicOnly: false);
+    }
+
+    private function calendarFeed(Request $request, bool $publicOnly): JsonResponse
+    {
         $request->validate([
             'from' => 'nullable|date',
             'to' => 'nullable|date|after_or_equal:from',
@@ -125,8 +140,11 @@ class EventController extends Controller
             ? \Illuminate\Support\Carbon::parse($request->query('to'))->endOfDay()
             : null;
 
-        $events = Event::where('is_public', true)
-            ->where('event_date', '>=', $from)
+        // Multi-day events that start before the range but run into
+        // it belong on the calendar too.
+        $events = Event::when($publicOnly, fn ($q) => $q->where('is_public', true))
+            ->where(fn ($q) => $q->where('event_date', '>=', $from)
+                ->orWhere('end_date', '>=', $from))
             ->when($to, fn ($q) => $q->where('event_date', '<=', $to))
             ->orderBy('event_date')
             ->limit(200)

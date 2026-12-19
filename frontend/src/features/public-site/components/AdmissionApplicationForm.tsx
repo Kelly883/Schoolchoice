@@ -1,10 +1,14 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { admissionsService } from '@/lib/api/admissions';
+import { settingsService } from '@/lib/api/settings';
 import { parseApiError } from '@/lib/api/errors';
+import { formatMoney } from '@/lib/utils/money';
+import type { Application } from '@/types';
+import { ApplicationFeePanel } from './ApplicationFeePanel';
 
 export function AdmissionApplicationForm() {
   const [step, setStep] = useState(1);
@@ -22,6 +26,23 @@ export function AdmissionApplicationForm() {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [applicationNumber, setApplicationNumber] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<Application | null>(null);
+  const [feeNotice, setFeeNotice] = useState<string | null>(null);
+
+  // Show the configured application fee (if any) before submission;
+  // the amount actually charged is snapshotted by the API at submit.
+  useEffect(() => {
+    settingsService
+      .school()
+      .then((settings) => {
+        if (settings.application_fee_required) {
+          setFeeNotice(formatMoney(settings.application_fee_amount));
+        }
+      })
+      .catch(() => {
+        // Fee notice is informational; submission still works.
+      });
+  }, []);
   const [submitError, setSubmitError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -93,6 +114,7 @@ export function AdmissionApplicationForm() {
         return;
       }
       setApplicationNumber(response.data.application_number);
+      setSubmitted(response.data);
     } catch (error) {
       const parsed = parseApiError(error, 'Could not submit your application. Please try again.');
       setFieldErrors(parsed.fieldErrors);
@@ -328,10 +350,43 @@ export function AdmissionApplicationForm() {
                       safe — you will need it, together with your email address, to track your
                       application.
                     </p>
+                    {submitted?.tracking_token && (
+                      <p className="mt-2">
+                        Your tracking token is{' '}
+                        <strong className="break-all">{submitted.tracking_token}</strong>.
+                        Save it now — it is shown only once and, together with your
+                        application number, lets you track the application, pay the
+                        fee and download your admission letter.
+                      </p>
+                    )}
                     <p className="mt-2">
                       <Link href="/admissions/track" className="text-primary-600 hover:underline">
                         Track your application
                       </Link>
+                    </p>
+                  </div>
+                )}
+
+                {submitted?.fee && applicationNumber && (
+                  <div className="mb-6 bg-neutral-50 rounded-lg p-4">
+                    <h3 className="font-semibold text-neutral-900 mb-2">Application Fee</h3>
+                    <ApplicationFeePanel
+                      fee={submitted.fee}
+                      credentials={{
+                        applicationNumber,
+                        applicantEmail: formData.email,
+                        trackingToken: submitted.tracking_token,
+                      }}
+                    />
+                  </div>
+                )}
+
+                {!applicationNumber && feeNotice && (
+                  <div className="mb-6 p-4 bg-amber-50 text-amber-900 rounded-lg">
+                    <p className="text-sm">
+                      An application fee of <strong>{feeNotice}</strong> is payable
+                      after you submit. Your application moves to review once the
+                      fee is paid.
                     </p>
                   </div>
                 )}

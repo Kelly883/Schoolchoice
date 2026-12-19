@@ -11,9 +11,13 @@ class Gallery extends Model
 
     protected $table = 'gallery';
 
+    public const MEDIA_TYPES = ['image', 'video'];
+
     protected $fillable = [
         'title',
+        'media_type',
         'image_url',
+        'video_url',
         'caption',
         'category',
         'uploaded_by',

@@ -2,6 +2,7 @@
 
 namespace App\Features\Messages\Controllers;
 
+use App\Features\Notifications\Services\NotificationService;
 use App\Http\Controllers\Controller;
 use App\Models\Message;
 use App\Models\User;
@@ -15,8 +16,9 @@ use Illuminate\Validation\ValidationException;
  * A conversation is a thread: the root message (parent_id null,
  * thread_id = its own id) plus replies (parent_id = root id,
  * thread_id = root id). Parents only ever see threads they are a party
- * to; admins (super_admin / school_admin) see every thread. No mail is
- * sent — this is in-app only.
+ * to; admins (super_admin / school_admin) see every thread. The
+ * recipient also gets a preference-respecting notification
+ * (in-app + queued mail, subject only).
  */
 class MessageController extends Controller
 {
@@ -158,6 +160,7 @@ class MessageController extends Controller
             'parent_id' => null,
         ]);
         $root->update(['thread_id' => $root->id]);
+        app(NotificationService::class)->messageReceived($root->fresh());
 
         return response()->json([
             'success' => true,
@@ -214,6 +217,7 @@ class MessageController extends Controller
             'thread_id' => $root->id,
         ]);
         $root->touch();
+        app(NotificationService::class)->messageReceived($message);
 
         return response()->json([
             'success' => true,

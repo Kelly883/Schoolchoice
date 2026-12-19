@@ -59,7 +59,8 @@ export interface Refund {
   id: number;
   payment_id: number;
   invoice_id?: number | null;
-  requested_by: number;
+  /** Null for automatic system refunds (e.g. applicant-fee overpayment). */
+  requested_by: number | null;
   amount: number | string;
   currency: string;
   reason: string;

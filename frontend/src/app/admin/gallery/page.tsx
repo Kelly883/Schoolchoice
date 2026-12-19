@@ -28,6 +28,8 @@ interface FormState {
   caption: string;
   category: string;
   is_featured: boolean;
+  media_type: 'image' | 'video';
+  video_url: string;
 }
 
 const emptyForm: FormState = {
@@ -35,6 +37,8 @@ const emptyForm: FormState = {
   caption: '',
   category: '',
   is_featured: false,
+  media_type: 'image',
+  video_url: '',
 };
 
 export default function AdminGalleryPage() {
@@ -75,6 +79,8 @@ export default function AdminGalleryPage() {
       caption: item.caption ?? '',
       category: item.category ?? '',
       is_featured: item.is_featured,
+      media_type: item.media_type ?? 'image',
+      video_url: item.video_url ?? '',
     });
     setFormError('');
     setFieldErrors({});
@@ -91,8 +97,14 @@ export default function AdminGalleryPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!editing && !image) {
+    if (form.media_type === 'image' && !editing?.image_url && !image) {
       setFieldErrors({ image: 'Choose an image to upload.' });
+      return;
+    }
+    if (form.media_type === 'video' && !form.video_url.trim()) {
+      setFieldErrors({
+        video_url: 'Enter a YouTube or Vimeo video URL.',
+      });
       return;
     }
     setSaving(true);
@@ -104,6 +116,9 @@ export default function AdminGalleryPage() {
       caption: form.caption.trim() || null,
       category: form.category.trim() || null,
       is_featured: form.is_featured,
+      media_type: form.media_type,
+      video_url:
+        form.media_type === 'video' ? form.video_url.trim() || null : null,
       image,
     };
     try {
@@ -145,7 +160,7 @@ export default function AdminGalleryPage() {
       <div className="space-y-6">
         <PageHeader
           title="Gallery"
-          subtitle="Photos shown on the public website; featured items are highlighted."
+          subtitle="Photos and videos shown on the public website; featured items are highlighted."
         />
         {notice && <Alert variant="success">{notice}</Alert>}
         {loadError && (
@@ -159,7 +174,7 @@ export default function AdminGalleryPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>{editing ? 'Edit gallery item' : 'Add photo'}</CardTitle>
+            <CardTitle>{editing ? 'Edit gallery item' : 'Add gallery item'}</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -188,11 +203,52 @@ export default function AdminGalleryPage() {
                 onChange={(e) => setForm({ ...form, caption: e.target.value })}
                 error={fieldErrors.caption}
               />
+              <fieldset>
+                <legend className="mb-1.5 text-sm font-semibold text-neutral-700">
+                  Media type
+                </legend>
+                <div className="flex gap-6 text-sm">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="media_type"
+                      checked={form.media_type === 'image'}
+                      onChange={() => setForm({ ...form, media_type: 'image' })}
+                    />
+                    Photo upload
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="media_type"
+                      checked={form.media_type === 'video'}
+                      onChange={() => setForm({ ...form, media_type: 'video' })}
+                    />
+                    Video (YouTube / Vimeo)
+                  </label>
+                </div>
+              </fieldset>
+              {form.media_type === 'video' && (
+                <Input
+                  label="Video URL (YouTube or Vimeo)"
+                  name="video_url"
+                  type="url"
+                  value={form.video_url}
+                  onChange={(e) =>
+                    setForm({ ...form, video_url: e.target.value })
+                  }
+                  error={fieldErrors.video_url}
+                  placeholder="https://www.youtube.com/watch?v=…"
+                  required
+                />
+              )}
               <Input
                 label={
-                  editing
-                    ? 'Replace image (JPG, PNG or WebP, max 5 MB)'
-                    : 'Image (JPG, PNG or WebP, max 5 MB)'
+                  form.media_type === 'video'
+                    ? 'Poster image (optional, JPG/PNG/WebP, max 5 MB)'
+                    : editing
+                      ? 'Replace image (JPG, PNG or WebP, max 5 MB)'
+                      : 'Image (JPG, PNG or WebP, max 5 MB)'
                 }
                 name="image"
                 type="file"
@@ -200,7 +256,7 @@ export default function AdminGalleryPage() {
                 onChange={(e) => setImage(e.target.files?.[0] ?? null)}
                 error={fieldErrors.image}
               />
-              {editing && (
+              {editing?.image_url && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={editing.image_url}
@@ -218,7 +274,7 @@ export default function AdminGalleryPage() {
               </label>
               <div className="flex gap-3">
                 <Button type="submit" isLoading={saving}>
-                  {editing ? 'Save changes' : 'Add photo'}
+                  {editing ? 'Save changes' : 'Add item'}
                 </Button>
                 {editing && (
                   <Button type="button" variant="outline" onClick={resetForm}>
@@ -232,7 +288,7 @@ export default function AdminGalleryPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>All photos</CardTitle>
+            <CardTitle>All gallery items</CardTitle>
           </CardHeader>
           <CardContent>
             {items === null && !loadError ? (
@@ -240,20 +296,37 @@ export default function AdminGalleryPage() {
                 <Spinner /> <span>Loading gallery…</span>
               </div>
             ) : items !== null && items.length === 0 ? (
-              <EmptyState title="No photos yet" description="Add the first photo above." />
+              <EmptyState title="No gallery items yet" description="Add the first photo or video above." />
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {(items ?? []).map((item) => (
                   <div key={item.id} className="overflow-hidden rounded-lg border">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.image_url}
-                      alt={item.title}
-                      className="h-40 w-full object-cover"
-                    />
+                    {item.media_type === 'video' && item.video_embed_url ? (
+                      <iframe
+                        src={item.video_embed_url}
+                        title={item.title}
+                        className="h-40 w-full"
+                        loading="lazy"
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    ) : item.image_url ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={item.image_url}
+                        alt={item.title}
+                        className="h-40 w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-40 items-center justify-center bg-neutral-100 text-neutral-500">
+                        Video
+                      </div>
+                    )}
                     <div className="space-y-1 p-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{item.title}</span>
+                        {item.media_type === 'video' && <Badge>Video</Badge>}
                         {item.is_featured && <Badge variant="primary">Featured</Badge>}
                         {item.category && <Badge>{item.category}</Badge>}
                       </div>

@@ -59,7 +59,8 @@ api.interceptors.response.use(
       if (
         pathname.startsWith('/admin') ||
         pathname.startsWith('/parent') ||
-        pathname.startsWith('/teacher')
+        pathname.startsWith('/teacher') ||
+        pathname.startsWith('/student')
       ) {
         // Hard navigation from an interceptor (outside React): intentional.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination

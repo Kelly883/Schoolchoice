@@ -33,6 +33,12 @@ export interface PublicSchoolSettings {
   contactEmail: string | null;
   contactPhone: string | null;
   address: string | null;
+  /** wa.me link from settings; null hides the WhatsApp CTA. */
+  whatsappUrl: string | null;
+  /** Keyless Google Maps embed/link from settings; null hides the map. */
+  mapEmbedUrl: string | null;
+  mapLinkUrl: string | null;
+  logoUrl: string | null;
   /** True when the name came from persisted settings (or the env override). */
   isConfigured: boolean;
 }
@@ -62,11 +68,22 @@ export interface PublicEvent {
 export interface PublicGalleryItem {
   id: number;
   title: string;
-  image_url: string;
+  media_type?: 'image' | 'video';
+  image_url: string | null;
+  video_url?: string | null;
+  /** Canonical YouTube/Vimeo embed URL (server-allowlisted). */
+  video_embed_url?: string | null;
   caption: string | null;
   category: string | null;
   is_featured: boolean;
   uploaded_at: string | null;
+}
+
+export interface PublicTestimonial {
+  id: number;
+  author_name: string;
+  author_role: string | null;
+  quote: string;
 }
 
 export interface PublicFeeStructure {
@@ -129,6 +146,10 @@ interface RawSchoolSettings {
   contact_email?: string | null;
   contact_phone?: string | null;
   address?: string | null;
+  whatsapp_url?: string | null;
+  map_embed_url?: string | null;
+  map_link_url?: string | null;
+  logo_url?: string | null;
 }
 
 function clean(value: string | null | undefined): string | null {
@@ -149,6 +170,10 @@ export const getSchoolSettings = cache(
       contactEmail: clean(raw?.contact_email),
       contactPhone: clean(raw?.contact_phone),
       address: clean(raw?.address),
+      whatsappUrl: clean(raw?.whatsapp_url),
+      mapEmbedUrl: clean(raw?.map_embed_url),
+      mapLinkUrl: clean(raw?.map_link_url),
+      logoUrl: clean(raw?.logo_url),
       isConfigured: isConfigured || Boolean(process.env.NEXT_PUBLIC_SCHOOL_NAME?.trim()),
     };
   }
@@ -181,6 +206,10 @@ export function getPublicEvents(): Promise<PublicResult<PublicEvent[]>> {
 
 export function getPublicGallery(): Promise<PublicResult<PublicGalleryItem[]>> {
   return fetchPublicList<PublicGalleryItem>('/gallery');
+}
+
+export function getPublicTestimonials(): Promise<PublicResult<PublicTestimonial[]>> {
+  return fetchPublicList<PublicTestimonial>('/testimonials');
 }
 
 export function getPublicFeeStructures(): Promise<

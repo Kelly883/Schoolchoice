@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { getSchoolSettings, pageMetadata } from '@/lib/public-site';
+import { JsonLd } from '@/components/shared/JsonLd';
+import { buildFaqJsonLd } from '@/lib/structured-data';
 
 export const metadata = pageMetadata({
   title: 'Frequently Asked Questions',
@@ -13,6 +15,8 @@ export const metadata = pageMetadata({
 interface FaqItem {
   question: string;
   answer: React.ReactNode;
+  /** Plain-text equivalent of `answer` for FAQPage JSON-LD. Keep in sync. */
+  answerText: string;
 }
 
 export default async function FaqPage() {
@@ -29,6 +33,8 @@ export default async function FaqPage() {
       items: [
         {
           question: 'How do I apply for a place?',
+          answerText:
+            'Complete the online application form with your child’s details. You will receive an application number immediately — keep it safe, as you will need it (with the email address you applied with) to track your application.',
           answer: (
             <>
               Complete the{' '}
@@ -43,6 +49,8 @@ export default async function FaqPage() {
         },
         {
           question: 'What documents do I need?',
+          answerText:
+            'Typically your child’s birth certificate, recent passport photographs, immunisation/medical records, the most recent school report (for primary and secondary entry) and a valid parent/guardian ID. See the admission requirements checklist on the admissions pages.',
           answer: (
             <>
               Typically your child&apos;s birth certificate, recent
@@ -58,6 +66,8 @@ export default async function FaqPage() {
         },
         {
           question: 'How do I check the status of my application?',
+          answerText:
+            'Use the application tracker with your application number and the email address on the application. For your child’s privacy, both are required.',
           answer: (
             <>
               Use the{' '}
@@ -71,6 +81,8 @@ export default async function FaqPage() {
         },
         {
           question: 'When should I apply?',
+          answerText:
+            'Applications are accepted through the year, subject to places in the class you are applying for. Applying early gives the best chance of a place — contact the school office to ask about availability for a specific class.',
           answer: (
             <>
               Applications are accepted through the year, subject to places
@@ -82,6 +94,8 @@ export default async function FaqPage() {
         },
         {
           question: 'Can my child join mid-term?',
+          answerText:
+            'Mid-term entry depends on places and your child’s previous schooling. Submit an application and the admissions team will advise on assessment and start dates.',
           answer: (
             <>
               Mid-term entry depends on places and your child&apos;s
@@ -97,6 +111,8 @@ export default async function FaqPage() {
       items: [
         {
           question: 'How much are school fees?',
+          answerText:
+            'The current schedule is published on the school fees page, by class and academic session. If the schedule for your child’s class is not listed yet, contact the school office for the current figures.',
           answer: (
             <>
               The current schedule is published on our{' '}
@@ -111,6 +127,8 @@ export default async function FaqPage() {
         },
         {
           question: 'How do I pay fees?',
+          answerText:
+            'Once your child is admitted, invoices appear in the parent portal. You can pay online by card or bank transfer through Paystack or Flutterwave, and a receipt is issued for every successful payment.',
           answer: (
             <>
               Once your child is admitted, invoices appear in the parent
@@ -122,6 +140,8 @@ export default async function FaqPage() {
         },
         {
           question: 'Can I pay in instalments?',
+          answerText:
+            'Part-payments are accepted up to the invoice balance, and the remaining balance stays visible in the parent portal. For a structured payment plan, contact the school office.',
           answer: (
             <>
               Part-payments are accepted up to the invoice balance, and the
@@ -137,6 +157,8 @@ export default async function FaqPage() {
       items: [
         {
           question: 'What can I see in the parent portal?',
+          answerText:
+            'Your child’s attendance, published results, fee invoices and payment receipts, school announcements, timetable and documents shared by the school — plus messaging with the school office.',
           answer: (
             <>
               Your child&apos;s attendance, published results, fee invoices
@@ -148,6 +170,8 @@ export default async function FaqPage() {
         },
         {
           question: 'How do I get a parent account?',
+          answerText:
+            'Register with the email address the school has for you and verify your email. If your children do not appear after logging in, contact the school office so we can link your account to your child’s record.',
           answer: (
             <>
               <Link href="/register" className="text-primary-600 hover:underline">
@@ -162,6 +186,8 @@ export default async function FaqPage() {
         },
         {
           question: 'I forgot my password. What do I do?',
+          answerText:
+            'Use the password reset page and follow the link sent to your email address.',
           answer: (
             <>
               Use the{' '}
@@ -179,6 +205,8 @@ export default async function FaqPage() {
       items: [
         {
           question: 'Can I visit before applying?',
+          answerText:
+            'Yes — we encourage it. Book a school tour with your preferred date and time, and the school office will confirm your visit.',
           answer: (
             <>
               Yes — we encourage it.{' '}
@@ -192,6 +220,9 @@ export default async function FaqPage() {
         },
         {
           question: 'Where is the school located?',
+          answerText: settings.address
+            ? `${settings.address}. You are welcome to visit by appointment.`
+            : 'Please contact the school office for directions and to arrange a visit.',
           answer: settings.address ? (
             <>{settings.address}. You are welcome to visit by appointment.</>
           ) : (
@@ -202,6 +233,11 @@ export default async function FaqPage() {
         },
         {
           question: 'How do I contact the school?',
+          answerText:
+            'Use the contact form on the contact page' +
+            (settings.contactEmail ? `, email ${settings.contactEmail}` : '') +
+            (settings.contactPhone ? ` or call ${settings.contactPhone}` : '') +
+            '.',
           answer: (
             <>
               Use the{' '}
@@ -237,6 +273,16 @@ export default async function FaqPage() {
 
   return (
     <PublicLayout>
+      <JsonLd
+        data={buildFaqJsonLd(
+          sections.flatMap((section) =>
+            section.items.map((item) => ({
+              question: item.question,
+              answerText: item.answerText,
+            }))
+          )
+        )}
+      />
       <div className="container-narrow section">
         <PageHeader
           title="Frequently Asked Questions"

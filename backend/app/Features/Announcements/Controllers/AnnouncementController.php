@@ -3,6 +3,7 @@
 namespace App\Features\Announcements\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\DispatchAnnouncementNotificationsJob;
 use App\Models\Announcement;
 use App\Models\ParentModel;
 use App\Models\SchoolClass;
@@ -49,6 +50,8 @@ class AnnouncementController extends Controller
             'published_by' => $request->user()->id,
         ]);
 
+        $this->dispatchNotifications($announcement);
+
         return response()->json([
             'success' => true,
             'data' => $this->present($announcement->load(['publisher:id,name', 'schoolClass:id,name,section'])),
@@ -75,7 +78,19 @@ class AnnouncementController extends Controller
         }
 
         $data = $this->validated($request, partial: true, existing: $announcement);
+        $wasPublished = (bool) $announcement->is_published;
         $announcement->update($data);
+
+        // Notify on the draft -> published transition, when a
+        // scheduled publish time moves, and when the audience changes
+        // (new audience members get it; delivery dedupes per
+        // recipient, so edits never re-notify anyone).
+        if (!$wasPublished
+            || $announcement->wasChanged('published_at')
+            || $announcement->wasChanged('audience')
+            || $announcement->wasChanged('class_id')) {
+            $this->dispatchNotifications($announcement->fresh());
+        }
 
         return response()->json([
             'success' => true,
@@ -132,6 +147,24 @@ class AnnouncementController extends Controller
             ->map(fn (Announcement $a) => $this->present($a));
 
         return response()->json(['success' => true, 'data' => $items]);
+    }
+
+    /**
+     * Queue audience notifications for a published announcement;
+     * scheduled ones are delayed until their publish time, and the
+     * job re-checks publish state when it runs.
+     */
+    private function dispatchNotifications(Announcement $announcement): void
+    {
+        if (!$announcement->is_published) {
+            return;
+        }
+
+        $job = new DispatchAnnouncementNotificationsJob($announcement->id);
+        if ($announcement->published_at?->isFuture()) {
+            $job->delay($announcement->published_at);
+        }
+        dispatch($job);
     }
 
     private function validated(Request $request, bool $partial, ?Announcement $existing = null): array

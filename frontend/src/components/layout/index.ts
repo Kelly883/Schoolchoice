@@ -6,3 +6,4 @@
 export { ParentLayout } from './ParentLayout';
 export { TeacherLayout } from './TeacherLayout';
 export { AdminLayout } from './AdminLayout';
+export { StudentLayout } from './StudentLayout';

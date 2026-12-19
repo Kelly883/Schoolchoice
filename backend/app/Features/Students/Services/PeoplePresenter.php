@@ -4,6 +4,7 @@ namespace App\Features\Students\Services;
 
 use App\Models\AcademicSession;
 use App\Models\Attendance;
+use App\Models\ParentModel;
 use App\Models\Result;
 use App\Models\SchoolClass;
 use App\Models\Student;
@@ -224,5 +225,28 @@ class PeoplePresenter
         }
 
         return $data;
+    }
+
+    /**
+     * Admin parent directory row. `id` is the parent PROFILE id;
+     * `user_id` / `user_status` are the login account (disable/enable
+     * target), mirroring the student payload's parent block.
+     */
+    public static function parentProfile(ParentModel $p): array
+    {
+        return [
+            'id' => $p->id,
+            'user_id' => $p->user_id,
+            'name' => $p->user?->name,
+            'email' => $p->user?->email,
+            'phone' => $p->phone,
+            'address' => $p->address,
+            'occupation' => $p->occupation,
+            'user_status' => $p->user?->status,
+            'email_verified' => $p->user?->email_verified_at !== null,
+            'children_count' => $p->children_count !== null
+                ? (int) $p->children_count : null,
+            'created_at' => $p->created_at?->toIso8601String(),
+        ];
     }
 }

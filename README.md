@@ -1,12 +1,15 @@
 # School Digital Platform
 
 A school digital platform in active development: public website, online
-admissions, parent portal, admin portal, teacher portal, and payments
+admissions, parent portal, admin portal, teacher portal, student portal,
+assignments/submissions, and payments
 (including refunds).
 
 > **Status: feature-complete locally, not yet deployed; audit fix pass
 > in progress.** Foundation/auth, payments + refunds,
-> admin/parent/teacher portals, public content, and deploy
+> admin/parent/teacher/student portals, assignments (teacher publish/grade,
+student submit, parent read-only; `assignments_enabled` settings toggle,
+default on), public content, and deploy
 > configuration (Docker, Compose, Render blueprint, backup/restore
 > scripts) are built and test-covered. An independent
 > production-readiness audit found P0/P1 issues (container startup,
@@ -44,7 +47,7 @@ admissions, parent portal, admin portal, teacher portal, and payments
 Schoolchoice/
 ├── frontend/          # Next.js App Router
 │   └── src/
-│       ├── app/       # Routes (public, auth, admissions, parent, admin, teacher)
+│       ├── app/       # Routes (public, auth, admissions, parent, admin, teacher, student)
 │       ├── features/  # Feature-folder modules
 │       ├── lib/       # API client, auth context, utilities
 │       └── components/
@@ -153,13 +156,18 @@ Built in 19 planned phases. Honest status:
 2. Create Architecture — done
 3. Create Design System — done
 4. Build Public Website — done (settings-driven brand, real
-   news/events/gallery/fees/tour, honest empty states)
+   news/events/gallery/fees/tour, honest empty states, admin-managed
+   testimonials, WhatsApp CTA + contact map from settings, gallery
+   video via allowlisted YouTube/Vimeo embeds, School/WebSite/FAQ
+   JSON-LD from settings)
 5. Test Public Website — Playwright specs portable; browser suite needs a
    machine where Chromium downloads
 6. Build Authentication — done (register, email verification, login,
    password reset, role guards, role-based login redirects)
-7. Build Admissions — done (apply/track/tour, admin review, private
-   documents)
+7. Build Admissions — done (apply/track/tour, application fee via the
+   payments engine, exam/interview scheduling, admission letter,
+   enrollment conversion, applicant messaging, search/filter/CSV
+   export, admin review, private documents)
 8. Test Admissions — backend feature tests
 9. Build Parent Portal — done (children, attendance, results, fees,
    payments, refunds, receipts, documents, messages, timetable)
@@ -178,7 +186,11 @@ Built in 19 planned phases. Honest status:
     deployment and smoke test pending
 
 Teacher portal (own classes, attendance, unpublished results entry,
-timetable, announcements) is also built. Remaining: sandbox gateway
+timetable, announcements) is also built. Notifications are built:
+per-category (payments/admissions/announcements/messages) email +
+in-app preferences, deduped delivery for payment receipts, admissions
+status changes, announcement publishing and new messages, with a
+bell/list UI in the parent and admin portals. Remaining: sandbox gateway
 verification, real school content/photos, legal sign-off on
 privacy/terms templates, first deployment.
 

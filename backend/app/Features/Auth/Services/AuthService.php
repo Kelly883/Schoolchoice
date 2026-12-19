@@ -257,6 +257,27 @@ class AuthService
         ];
     }
 
+    /**
+     * Account-setup emails for an account created on the user's behalf
+     * (enrollment conversion): a verification link AND a password-set
+     * (reset) link, so no plaintext password is ever emailed. Both use
+     * the existing single-use token flows; if either expires the user
+     * can re-request it via the public resend/forgot endpoints.
+     */
+    public function sendAccountSetupEmails(User $user): void
+    {
+        if (!$user->email_verified_at) {
+            $this->sendVerificationEmail($user);
+        }
+        $token = $this->issueToken(
+            'password_reset_tokens',
+            $user->email,
+            now()->addMinutes(self::RESET_TOKEN_TTL_MINUTES)
+        );
+        $url = $this->frontendUrl('/reset-password', $user->email, $token);
+        $this->sendMail($user, new ResetPasswordMail($user->name, $url), 'account setup password-set');
+    }
+
     private function sendVerificationEmail(User $user): void
     {
         $token = $this->issueToken(

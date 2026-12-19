@@ -9,8 +9,9 @@ import type { User } from '@/types';
 /**
  * Roles allowed into the admin console. `admin` is accepted as an alias.
  * The officer roles are included because the API grants them sections of
- * the console (admissions_officer: admissions + documents;
- * finance_officer: fees/payments/refunds); section access is filtered by
+ * the console (admissions_officer: admissions + documents + reports
+ * [enrollment/funnel]; finance_officer: fees/payments/refunds + reports
+ * [fees]); section access is filtered by
  * ADMIN_SECTION_ROLES below and every endpoint remains guarded server-side.
  * The admin dashboard endpoint is super_admin/school_admin only, so
  * officers land on their first granted section, not /admin.
@@ -37,6 +38,16 @@ export const ADMIN_SECTION_ROLES: Record<string, readonly string[]> = {
   '/admin/fees': [...FULL_ADMIN_ROLES, 'finance_officer'],
   '/admin/payments': [...FULL_ADMIN_ROLES, 'finance_officer'],
   '/admin/refunds': [...FULL_ADMIN_ROLES, 'finance_officer'],
+  // Reports page is shared; each report inside is role-scoped again
+  // (the page only requests sections the role is granted, and the
+  // API 403s the rest).
+  // Own notifications + preferences: every admin-console role.
+  '/admin/notifications': [...ADMIN_ROLES],
+  '/admin/reports': [
+    ...FULL_ADMIN_ROLES,
+    'admissions_officer',
+    'finance_officer',
+  ],
 };
 
 export function isAdminRole(role: string | undefined | null): boolean {
@@ -63,9 +74,8 @@ export function canAccessAdminPath(
 
 /**
  * Portal home for a role. Officers land on their first granted section
- * (the dashboard API denies them); students have no portal yet and land
- * on an explanatory page; unknown roles land on the public home rather
- * than inside someone else's portal.
+ * (the dashboard API denies them); unknown roles land on the public
+ * home rather than inside someone else's portal.
  */
 export function homePathForRole(role: string | undefined | null): string {
   switch (role) {

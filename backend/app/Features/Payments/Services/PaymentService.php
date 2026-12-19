@@ -2,6 +2,8 @@
 
 namespace App\Features\Payments\Services;
 
+use App\Features\Notifications\Services\NotificationService;
+use App\Models\Application;
 use App\Models\AuditLog;
 use App\Models\Invoice;
 use App\Models\Payment;
@@ -82,12 +84,84 @@ class PaymentService
             throw new PaymentException('Invoice not found.', 404);
         }
 
+        // Application-fee invoices are paid by the applicant through
+        // the admissions tracking-credential endpoint, never through
+        // the generic parent/admin checkout (which would attribute
+        // the payment to the wrong payer).
+        if (($invoice->kind ?? 'school_fee') === 'application_fee') {
+            throw new PaymentException(
+                'This is an application-fee invoice; pay it through the admissions application tracking page.',
+                422,
+            );
+        }
+
         $this->assertCanPay($user, $invoice);
+
+        return $this->initializeInternal($user, null, $gateway, $invoice, $requestedAmount, $email, $idempotencyKey);
+    }
+
+    /**
+     * Initialize an application-fee checkout for an applicant who has
+     * no account yet. The caller (admissions controller) has already
+     * authenticated the applicant by tracking credentials. The amount
+     * is the full server-derived invoice balance — the client never
+     * supplies an amount, and partial fee payments are not accepted.
+     * Reconciliation is the shared exactly-once path (verify/webhook).
+     *
+     * @return array{payment: Payment, authorization_url: ?string, replayed: bool}
+     */
+    public function initializeForApplication(
+        Application $application,
+        string $gateway,
+        ?string $idempotencyKey = null,
+    ): array {
+        $invoice = $application->feeInvoice()->first();
+        if (!$invoice) {
+            throw new PaymentException('No application fee is required for this application.', 422);
+        }
+        if ($invoice->balanceKobo() <= 0) {
+            throw new PaymentException('The application fee has already been paid.', 422);
+        }
+
+        // Scope the client key to this application: applicant payments
+        // have user_id NULL, so the (user_id, idempotency_key) unique
+        // index cannot separate two applicants reusing the same key.
+        $scopedKey = ($idempotencyKey !== null && $idempotencyKey !== '')
+            ? 'application:' . $application->id . ':' . $idempotencyKey
+            : null;
+
+        return $this->initializeInternal(
+            null,
+            $application,
+            $gateway,
+            $invoice,
+            null,
+            $application->applicant_email,
+            $scopedKey,
+        );
+    }
+
+    /**
+     * Shared initialize core for parent/admin school-fee payments and
+     * applicant application-fee payments ($user null, $application set).
+     *
+     * @return array{payment: Payment, authorization_url: ?string, replayed: bool}
+     */
+    private function initializeInternal(
+        ?User $user,
+        ?Application $application,
+        string $gateway,
+        Invoice $invoice,
+        mixed $requestedAmount,
+        ?string $email,
+        ?string $idempotencyKey,
+    ): array {
+        $payerEmail = $email ?: $user?->email;
 
         // Idempotent replay: same key + same payer returns the original
         // payment/checkout without touching the gateway again.
         if ($idempotencyKey !== null && $idempotencyKey !== '') {
-            $existing = Payment::where('user_id', $user->id)
+            $existing = Payment::where('user_id', $user?->id)
                 ->where('idempotency_key', $idempotencyKey)
                 ->first();
 
@@ -98,7 +172,8 @@ class PaymentService
                     $invoice,
                     $existing,
                     $requestedAmount,
-                    $email,
+                    $payerEmail,
+                    $application,
                 );
             }
         }
@@ -113,7 +188,7 @@ class PaymentService
 
         if (($idempotencyKey === null || $idempotencyKey === '')
             && $balanceKobo > 0 && $amountKobo > 0 && $amountKobo <= $balanceKobo) {
-            $recent = Payment::where('user_id', $user->id)
+            $recent = Payment::where('user_id', $user?->id)
                 ->where('invoice_id', $invoice->id)
                 ->where('gateway', $gateway)
                 ->where('status', 'pending')
@@ -142,15 +217,16 @@ class PaymentService
                 $gateway,
                 $invoice,
                 $requestedAmount,
-                $email,
+                $payerEmail,
                 null,
                 $idempotencyKey ?: null,
+                $application,
             );
         } catch (QueryException $e) {
             // Concurrent retry with the same Idempotency-Key lost the race
             // against the unique index: replay the winner.
             if ($idempotencyKey) {
-                $winner = Payment::where('user_id', $user->id)
+                $winner = Payment::where('user_id', $user?->id)
                     ->where('idempotency_key', $idempotencyKey)
                     ->first();
                 if ($winner) {
@@ -160,14 +236,15 @@ class PaymentService
                         $invoice,
                         $winner,
                         $requestedAmount,
-                        $email,
+                        $payerEmail,
+                        $application,
                     );
                 }
             }
             throw $e;
         }
 
-        $url = $this->callGatewayInitialize($payment, $email ?: $user->email);
+        $url = $this->callGatewayInitialize($payment, (string) $payerEmail);
 
         return ['payment' => $payment->fresh(), 'authorization_url' => $url, 'replayed' => false];
     }
@@ -190,12 +267,13 @@ class PaymentService
      * @return array{payment: Payment, authorization_url: ?string, replayed: bool}
      */
     private function replayExisting(
-        User $user,
+        ?User $user,
         string $gateway,
         Invoice $invoice,
         Payment $existing,
         mixed $requestedAmount,
         ?string $email,
+        ?Application $application = null,
     ): array {
         if ($existing->gateway !== $gateway || (int) $existing->invoice_id !== (int) $invoice->id) {
             throw new PaymentException(
@@ -244,8 +322,10 @@ class PaymentService
                     self::naira(min(self::kobo($existing->amount), $availableKobo)),
                     $email,
                     $existing,
+                    null,
+                    $application,
                 );
-                $url = $this->callGatewayInitialize($payment, $email ?: $user->email);
+                $url = $this->callGatewayInitialize($payment, (string) ($email ?: $user?->email));
 
                 return ['payment' => $payment->fresh(), 'authorization_url' => $url, 'replayed' => false];
             }
@@ -279,8 +359,10 @@ class PaymentService
             $requestedAmount ?? $existing->amount,
             $email,
             $existing,
+            null,
+            $application,
         );
-        $url = $this->callGatewayInitialize($payment, $email ?: $user->email);
+        $url = $this->callGatewayInitialize($payment, (string) ($email ?: $user?->email));
 
         return ['payment' => $payment->fresh(), 'authorization_url' => $url, 'replayed' => false];
     }
@@ -290,15 +372,16 @@ class PaymentService
      * pending payment row. No gateway call happens in here.
      */
     private function preparePayment(
-        User $user,
+        ?User $user,
         string $gateway,
         Invoice $invoice,
         mixed $requestedAmount,
         ?string $email,
         ?Payment $reuse = null,
         ?string $idempotencyKey = null,
+        ?Application $application = null,
     ): Payment {
-        return DB::transaction(function () use ($user, $gateway, $invoice, $requestedAmount, $email, $reuse, $idempotencyKey) {
+        return DB::transaction(function () use ($user, $gateway, $invoice, $requestedAmount, $email, $reuse, $idempotencyKey, $application) {
             $locked = Invoice::whereKey($invoice->id)->lockForUpdate()->first() ?? $invoice;
             $balanceKobo = $locked->balanceKobo();
 
@@ -335,7 +418,9 @@ class PaymentService
             }
 
             $attributes = [
-                'user_id' => $user->id,
+                // Null for applicant application-fee payments (no
+                // account exists yet); linkage is via the invoice.
+                'user_id' => $user?->id,
                 'invoice_id' => $locked->id,
                 'amount' => self::naira($amountKobo),
                 'currency' => 'NGN',
@@ -353,10 +438,12 @@ class PaymentService
                 'reconciliation_flag' => null,
                 // (Re)starting a checkout refreshes its reservation.
                 'reservation_refreshed_at' => now(),
-                'metadata' => [
-                    'email' => $email ?: $user->email,
+                'metadata' => array_filter([
+                    'email' => $email ?: $user?->email,
                     'invoice_id' => $locked->id,
-                ],
+                    'application_id' => $application?->id ?? $locked->application_id,
+                    'invoice_kind' => $locked->kind ?? 'school_fee',
+                ], fn ($v) => $v !== null),
             ];
 
             if ($reuse) {
@@ -407,10 +494,11 @@ class PaymentService
                         'currency' => 'NGN',
                         'reference' => $payment->gateway_reference,
                         'callback_url' => $callback,
-                        'metadata' => [
+                        'metadata' => array_filter([
                             'invoice_id' => $payment->invoice_id,
                             'payment_id' => $payment->id,
-                        ],
+                            'application_id' => $payment->metadata['application_id'] ?? null,
+                        ], fn ($v) => $v !== null),
                     ]);
 
                 $data = $response->json('data') ?? [];
@@ -428,12 +516,15 @@ class PaymentService
                         'customer' => ['email' => $email],
                         'customizations' => [
                             'title' => config('app.name'),
-                            'description' => 'School fees payment',
+                            'description' => (($payment->metadata['invoice_kind'] ?? null) === 'application_fee')
+                                ? 'Application fee payment'
+                                : 'School fees payment',
                         ],
-                        'meta' => [
+                        'meta' => array_filter([
                             'invoice_id' => $payment->invoice_id,
                             'payment_id' => $payment->id,
-                        ],
+                            'application_id' => $payment->metadata['application_id'] ?? null,
+                        ], fn ($v) => $v !== null),
                     ]);
 
                 $data = $response->json('data') ?? [];
@@ -495,6 +586,32 @@ class PaymentService
             throw new PaymentException('You do not have permission to verify this payment.', 403);
         }
 
+        return $this->verifyInternal($payment, $reference, $user->id);
+    }
+
+    /**
+     * Verify an application-fee payment for the tracking-credential
+     * authenticated applicant. A reference belonging to any other
+     * application/invoice is a 404, never a leak.
+     *
+     * @return array{payment: Payment, invoice: ?Invoice, receipt: ?Receipt, mismatch: bool}
+     */
+    public function verifyForApplication(Application $application, string $gateway, string $reference): array
+    {
+        $payment = $this->findByReference($gateway, $reference);
+        $invoice = $application->feeInvoice()->first();
+
+        if (!$payment || !$invoice || (int) $payment->invoice_id !== (int) $invoice->id) {
+            throw new PaymentException('Payment record not found.', 404);
+        }
+
+        return $this->verifyInternal($payment, $reference, null);
+    }
+
+    /** Shared verify core (gateway fetch + exactly-once reconcile). */
+    private function verifyInternal(Payment $payment, string $reference, ?int $actorId): array
+    {
+
         // Successful is terminal and truthful as-is. A failed payment is
         // re-checked once against the gateway: if the gateway says the
         // money actually moved, that is flagged for reconciliation
@@ -511,7 +628,7 @@ class PaymentService
                     return $this->result($payment);
                 }
                 if ($normalized['outcome'] === 'success') {
-                    $outcome = $this->reconcile($payment, $normalized, 'verify', $user->id);
+                    $outcome = $this->reconcile($payment, $normalized, 'verify', $actorId);
 
                     return $this->result($outcome['payment'], $outcome['mismatch']);
                 }
@@ -527,7 +644,7 @@ class PaymentService
                 return $this->result($payment);
             }
             if ($normalized['outcome'] === 'success') {
-                $outcome = $this->reconcile($payment, $normalized, 'verify', $user->id);
+                $outcome = $this->reconcile($payment, $normalized, 'verify', $actorId);
 
                 return $this->result($outcome['payment'], true);
             }
@@ -539,7 +656,7 @@ class PaymentService
         // paid on: a superseded (previous) reference may have settled
         // even though the current reference has not.
         $normalized = $this->fetchGatewayStatus($payment, $reference);
-        $outcome = $this->reconcile($payment, $normalized, 'verify', $user->id);
+        $outcome = $this->reconcile($payment, $normalized, 'verify', $actorId);
 
         return $this->result($outcome['payment'], $outcome['mismatch']);
     }
@@ -714,9 +831,11 @@ class PaymentService
     public function reconcile(Payment $payment, array $gateway, string $source, ?int $actorId): array
     {
         $mismatch = false;
+        $newlySuccessful = false;
 
-        $updated = GatewayRefundLedger::transact(function () use ($payment, $gateway, $source, $actorId, &$mismatch) {
+        $updated = GatewayRefundLedger::transact(function () use ($payment, $gateway, $source, $actorId, &$mismatch, &$newlySuccessful) {
             $mismatch = false;
+            $newlySuccessful = false;
             $locked = Payment::whereKey($payment->id)->lockForUpdate()->first() ?? $payment;
 
             // Successful never moves again. A gateway success arriving
@@ -894,9 +1013,18 @@ class PaymentService
             );
 
             $this->audit('payment.' . $source . '_successful', $locked, $actorId);
+            $newlySuccessful = true;
 
             return $locked->fresh();
         });
+
+        // Receipt notification after commit, only on the transition
+        // to successful (webhook/verify replays never re-notify; the
+        // dedupe key is the second line of defence). Guest payers
+        // (application fee) get the receipt by email.
+        if ($newlySuccessful) {
+            app(NotificationService::class)->paymentReceipt($updated, allowGuestEmail: true);
+        }
 
         return ['payment' => $updated, 'mismatch' => $mismatch];
     }
@@ -982,7 +1110,7 @@ class PaymentService
         ]);
 
         $refund = $this->systemRefund(
-            (int) $locked->user_id,
+            $locked->user_id !== null ? (int) $locked->user_id : null,
             'superseded:' . $locked->gateway . ':' . $reference,
             [
                 'payment_id' => $locked->id,
@@ -1019,7 +1147,7 @@ class PaymentService
      * payment/amount, it is never adopted — a derived suffixed key
      * is used instead so the excess refund is still created.
      */
-    private function systemRefund(int $requestedBy, string $key, array $attributes): Refund
+    private function systemRefund(?int $requestedBy, string $key, array $attributes): Refund
     {
         $existing = Refund::where('requested_by', $requestedBy)
             ->where('idempotency_key', $key)
@@ -1303,6 +1431,13 @@ class PaymentService
         ));
         if (isset($result['error'])) {
             throw $result['error'];
+        }
+
+        // A credit resolution may have just issued the receipt for an
+        // account payer; dedupe makes this a no-op when the receipt
+        // notification already went out at reconcile time.
+        if (($result['payment'] ?? null)?->status === 'successful') {
+            app(NotificationService::class)->paymentReceipt($result['payment']);
         }
 
         return $result;

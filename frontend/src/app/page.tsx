@@ -5,9 +5,11 @@ import { HighlightsSection } from '@/features/public-site/components/HighlightsS
 import { ProgramsSection } from '@/features/public-site/components/ProgramsSection';
 import { LatestSection } from '@/features/public-site/components/LatestSection';
 import { CTASection } from '@/features/public-site/components/CTASection';
+import { TestimonialsSection } from '@/features/public-site/components/TestimonialsSection';
 import {
   getPublicEvents,
   getPublicNews,
+  getPublicTestimonials,
   getSchoolSettings,
 } from '@/lib/public-site';
 import { getSiteUrl } from '@/lib/site-url';
@@ -38,10 +40,11 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function HomePage() {
-  const [settings, news, events] = await Promise.all([
+  const [settings, news, events, testimonials] = await Promise.all([
     getSchoolSettings(),
     getPublicNews(),
     getPublicEvents(),
+    getPublicTestimonials(),
   ]);
 
   return (
@@ -52,6 +55,9 @@ export default async function HomePage() {
       <LatestSection
         news={news.ok ? news.data : []}
         events={events.ok ? events.data : []}
+      />
+      <TestimonialsSection
+        testimonials={testimonials.ok ? testimonials.data : []}
       />
       <CTASection />
     </PublicLayout>

@@ -2,6 +2,9 @@ import { type ReactNode } from 'react';
 import { PublicHeader } from './PublicHeader';
 import { PublicFooter } from './PublicFooter';
 import { getSchoolSettings } from '@/lib/public-site';
+import { JsonLd } from '@/components/shared/JsonLd';
+import { buildSchoolJsonLd } from '@/lib/structured-data';
+import { WhatsAppButton } from '@/features/public-site/components/WhatsAppButton';
 
 /**
  * Public site shell. Server component: school settings are fetched once
@@ -12,6 +15,7 @@ export async function PublicLayout({ children }: { children: ReactNode }) {
   const settings = await getSchoolSettings();
   return (
     <div className="min-h-screen flex flex-col">
+      <JsonLd data={buildSchoolJsonLd(settings)} />
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
@@ -20,6 +24,7 @@ export async function PublicLayout({ children }: { children: ReactNode }) {
         {children}
       </main>
       <PublicFooter settings={settings} />
+      <WhatsAppButton whatsappUrl={settings.whatsappUrl} />
     </div>
   );
 }
