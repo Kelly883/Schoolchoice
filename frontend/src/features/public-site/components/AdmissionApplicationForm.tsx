@@ -172,7 +172,7 @@ export function AdmissionApplicationForm() {
                   className={`text-sm font-medium ${
                     // Upcoming steps use neutral-600 (AA on white);
                     // neutral-400 failed contrast for this text.
-                    s === step ? 'text-primary-600' : s < step ? 'text-green-600' : 'text-neutral-600'
+                    s === step ? 'text-primary-600' : s < step ? 'text-green-700' : 'text-neutral-600'
                   }`}
                 >
                   Step {s}: {['Child Information', 'Parent Details', 'Review & Submit'][s - 1]}

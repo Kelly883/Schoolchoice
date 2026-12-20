@@ -627,8 +627,11 @@ class RefundService
                         $distinguishes = true;
                     }
                 }
+                // Penalized score: distinguishing/cross-pair
+                // evidence counts against the match, not just
+                // overlap for it.
                 $score = $distinguishes ? 0
-                    : $this->ledger->evidenceOverlapScore($evidence, $stored);
+                    : $this->ledger->evidenceScore($evidence, $stored);
                 if ($score > $bestScore) {
                     $bestScore = $score;
                     $best = $candidateRecord;
@@ -1517,15 +1520,51 @@ class RefundService
      *
      * @return array{refund: Refund, gateway_error: ?string}
      */
+    /**
+     * Flagged pending possible-duplicate record hanging off this
+     * refund (linked to it, or suspecting its accounted entry), if
+     * any. Its gateway truth can still move (pending -> failed
+     * closes it truthfully, pending -> processed re-flags at the
+     * processed delta), so the refund's own refresh must poll for
+     * it even when the refund itself is already processed.
+     */
+    private function pendingPossibleDuplicateForRefund(Refund $refund): ?PaymentReconciliation
+    {
+        return PaymentReconciliation::where('payment_id', $refund->payment_id)
+            ->where('gateway', $refund->gateway)
+            ->where('status', 'flagged')
+            ->orderBy('id')->get()
+            ->first(fn (PaymentReconciliation $record) => !empty($record->payload['possible_duplicate'])
+                && ($record->payload['gateway_status'] ?? null) === 'pending'
+                && ((int) ($record->refund_id ?? 0) === (int) $refund->id
+                    || (int) ($record->payload['possible_duplicate_of_refund_id'] ?? 0)
+                        === (int) $refund->id));
+    }
+
     public function refresh(?User $admin, Refund $refund, bool $forceRefundList = false): array
     {
         $current = $refund->fresh() ?? $refund;
+
+        // Own-refresh possible-duplicate closure: a processed refund
+        // normally no-ops, but a pending possible duplicate flagged
+        // against it (manual/no-id money possibly re-reported under
+        // a gateway id) must still be polled — the list showing it
+        // failed closes the flag truthfully (match/extra failed
+        // reconciliation below), showing it processed updates the
+        // flag, and absence never auto-dismisses it. Force the list
+        // (Paystack) so the possible-duplicate entry itself, not
+        // just the stored original reference, is seen.
+        $pendingPossibleDuplicate = $current->status === Refund::STATUS_PROCESSED
+            ? $this->pendingPossibleDuplicateForRefund($current) : null;
+        if ($pendingPossibleDuplicate !== null) {
+            $forceRefundList = true;
+        }
 
         if (!in_array($current->status, [
             Refund::STATUS_APPROVED,
             Refund::STATUS_PROCESSING,
             Refund::STATUS_FAILED,
-        ], true)) {
+        ], true) && $pendingPossibleDuplicate === null) {
             return ['refund' => $current, 'gateway_error' => null];
         }
 
@@ -1988,7 +2027,11 @@ class RefundService
             }
 
             // Flutterwave
-            if (!$current->gateway_refund_reference) {
+            $pollReference = $pendingPossibleDuplicate !== null
+                && !empty($pendingPossibleDuplicate->payload['gateway_refund_id'])
+                ? (string) $pendingPossibleDuplicate->payload['gateway_refund_id']
+                : $current->gateway_refund_reference;
+            if (!$pollReference) {
                 return [
                     'refund' => $current,
                     'gateway_error' => 'No Flutterwave refund id is stored for this refund, so its status cannot be polled.',
@@ -1996,7 +2039,7 @@ class RefundService
             }
 
             $response = Http::withToken($secret)->acceptJson()
-                ->get($base . '/refunds/' . rawurlencode($current->gateway_refund_reference));
+                ->get($base . '/refunds/' . rawurlencode($pollReference));
             $data = $response->json('data');
             if (!$response->successful() || $response->json('status') !== 'success' || !is_array($data)) {
                 return ['refund' => $current, 'gateway_error' => 'Could not fetch the refund status from Flutterwave.'];

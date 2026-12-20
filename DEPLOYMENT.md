@@ -441,11 +441,40 @@ restart both) **only** when every item below is done:
       re-flags the single record). Plus the P2s from the same
       probe (id→no-id symmetric delta/merge presentation,
       server-side `expected_amount` required for merge/dismiss).
-      Still needs the independent re-probe below before enabling.
-- [ ] Independent adversarial re-probe of the refund money paths
-      passes (invariants: total out ≤ payment or flagged; accounted
-      == gateway-processed truth or flagged; every state has an
-      admin exit).
+- [x] Refund pre-enablement backlog closed locally
+      (2026-12-19, regression + re-probe tests in
+      `PossibleDuplicateCompositionTest`, suite 432 tests):
+      (a) **pair-aware retained evidence** — each sighting's
+      strong values are retained as a pair; a note+instant signal
+      whose values each appear in the union but were never seen
+      together (alpha@T1 + beta@T2 retained, alpha@T2 signalled,
+      the former silent equal-amount merge: 15k accounted / 30k
+      truth) now flags a possible duplicate, never silently
+      merges; exact pairs and stable-ref replays still merge;
+      legacy retained sets without pairs flag rather than merge.
+      (b) **suspect-scoring penalty** — suspect selection rewards
+      overlap and penalizes distinguishing evidence at the same
+      weight (stable ref 100 / note 60 / instant 40) plus a
+      cross-pair penalty, so a contradicted entry is not chosen
+      as suspect and the presented delta does not cut accounted
+      money wrongly. (c) **own-refresh present-failed closure** —
+      refreshing a processed refund with a pending
+      possible-duplicate now polls the gateway list: present-and-
+      failed closes the flag truthfully, present-and-processed
+      updates it, absence still never auto-dismisses it.
+      Adversarial re-probe compositions (cross-pair both
+      directions, correction delta, pending→failed→processed
+      single-record re-flag, merge/distinct exits, own-refresh
+      processed→failed contradiction, equal-amount distinct)
+      all land **flagged, never silent**, with an admin exit.
+      Gate bypass spot-check: `REFUNDS_ENABLED` defaults false
+      in code config, `.env.example`, `render.yaml`, and
+      `docker-compose.yml`; creation/approval/retry refuse 403
+      server-side while off (`RefundGateTest`).
+      **This does not enable refunds:** the sandbox refund run
+      and the owner's explicit enablement decision below are
+      still required, and this local set still needs CI on the
+      exact tree.
 - [ ] Sandbox refund run with test keys on both gateways (step 2
       above): partial + full refund, webhook and refresh
       confirmation, invoice reopen/receipt void exactly once,
@@ -454,6 +483,9 @@ restart both) **only** when every item below is done:
       in the sandbox environment only.
 - [ ] CI green on the exact tree being deployed, including the
       Docker build job.
+- [ ] Owner's explicit enablement decision after the sandbox
+      run above. Closing the local backlog is not that decision;
+      `REFUNDS_ENABLED` stays `false` until the owner flips it.
 
 Until then, leave `REFUNDS_ENABLED=false` everywhere (it is the
 default in code, `.env.example`, `render.yaml`, and

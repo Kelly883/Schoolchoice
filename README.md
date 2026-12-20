@@ -5,9 +5,13 @@ admissions, parent portal, admin portal, teacher portal, student portal,
 assignments/submissions, and payments
 (including refunds).
 
-> **Status: feature-complete, PRD set pushed to remote main
-> (`a74fe90`); final-audit P0/P1 fixes local-only pending owner
-> review; not yet deployed.** Foundation/auth, payments + refunds,
+> **Status: feature-complete, final-audit set pushed to remote
+> main (`afd4d95`, local `17c1ff8` same tree); PRD-closure pass
+> (refund pre-enablement backlog + re-probe, perf/a11y evidence,
+> Playwright 12-journey specs) local-only pending owner review;
+> not yet deployed. Backend suite 432 tests / 4008 assertions;
+> frontend lint/type/build clean; Playwright 166 tests listed,
+> not run (no Chromium in the dev VM).** Foundation/auth, payments + refunds,
 > admin/parent/teacher/student portals, assignments (teacher publish/grade,
 student submit, parent read-only; `assignments_enabled` settings toggle,
 default on), public content, and deploy
@@ -29,9 +33,11 @@ default on), public content, and deploy
 > **Refunds are gated off by default** (`REFUNDS_ENABLED=false`):
 > refund creation/approval/retry are refused server-side and hidden
 > in the UI, while webhooks, reconciliation, and read-only refund
-> views keep working. Enable only after the DEPLOYMENT.md §7
-> checklist (possible-duplicate backlog + re-probe + sandbox refund
-> run) passes.
+> views keep working. The local pre-enablement backlog
+> (pair-aware evidence, suspect-scoring penalty, own-refresh
+> failed closure, adversarial re-probe) is closed; enable only
+> after the DEPLOYMENT.md §7 sandbox refund run + CI + owner's
+> explicit enablement decision.
 
 ## Architecture
 
@@ -182,11 +188,10 @@ Built in 19 planned phases. Honest status:
 12. Test Admin Portal — backend feature tests incl. RBAC checks
 13. Integrate Payments — done, incl. refunds; sandbox run still required
 14. Test Payment Flows — faked-gateway feature tests; sandbox pending
-15. Security Audit — foundation + money-path items done; independent
-    audit not done
-16. Performance Audit — not done
-17. Accessibility Audit — basics in design system; full audit not done
-18. End-to-End Testing — public-site Playwright specs; portal e2e pending
+15. Security Audit — foundation + money-path items done locally; residuals in FINAL_IMPLEMENTATION_REPORT.md §8
+16. Performance Audit — local measurements only (bundle/API, FINAL_IMPLEMENTATION_REPORT.md §6); no Lighthouse/production data
+17. Accessibility Audit — static checks + computed contrast (§7, WhatsApp 7.67:1); no browser/screen-reader run
+18. End-to-End Testing — Playwright 12-journey specs written (166 listed, mocked API); browser run pending Chromium
 19. Production Readiness — deploy config + runbook done; first real
     deployment and smoke test pending
 

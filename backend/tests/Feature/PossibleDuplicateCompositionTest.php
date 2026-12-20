@@ -570,6 +570,348 @@ class PossibleDuplicateCompositionTest extends TestCase
             ])->assertOk();
     }
 
+    // Pre-enablement 1a: pair-aware retained evidence. Entry seen as
+    // alpha@T1, union grows to beta@T2 via a stable-ref replay; the
+    // cross-pair alpha@T2 (note from one sighting, instant from the
+    // other, never seen together) is distinct-money suspect: flagged
+    // possible-duplicate, never silently merged. Exact pairs replay
+    // silently. Truth if distinct: 30000 out, not 15000.
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function cross_pair_evidence_not_silently_merged(): void
+    {
+        [, , , $invoice, $payment] = $this->makePaidPayment(50000);
+        $admin = $this->adminHeaders();
+        $this->adjustNoId($payment, $admin, 15000, [
+            'flw_ref' => 'FLW-PAIR-1',
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T10:00:00Z',
+        ]);
+        // Stable-ref replay: same entry, union grows beta@T2.
+        $this->webhook(null, $payment, null, 15000, 'processed', [
+            'flw_ref' => 'FLW-PAIR-1',
+            'merchant_note' => 'Dashboard refund beta',
+            'created_at' => '2026-12-19T11:00:00Z',
+        ]);
+        $this->assertCount(0, $this->flagged($payment));
+        // Exact pairs seen together replay silently.
+        foreach ([['alpha', '10'], ['beta', '11']] as [$note, $hour]) {
+            $this->webhook(null, $payment, null, 15000, 'processed', [
+                'merchant_note' => 'Dashboard refund ' . $note,
+                'created_at' => "2026-12-19T{$hour}:00:00Z",
+            ]);
+            $this->assertCount(0, $this->flagged($payment));
+        }
+        $this->assertSame('15000.00', (string) $payment->fresh()->refunded_amount);
+
+        // Cross-pair alpha@T2: flagged, accounting does not move.
+        $this->webhook(null, $payment, null, 15000, 'processed', [
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T11:00:00Z',
+        ]);
+        $record = $this->flagged($payment)->firstOrFail();
+        $this->assertTrue((bool) ($record->payload['possible_duplicate'] ?? false));
+        $this->assertSame(1, GatewayRefundEntry::where('payment_id', $payment->id)->count());
+        $this->assertSame('15000.00', (string) $payment->fresh()->refunded_amount);
+
+        // Admin proves distinct: full amount accounts on top (30k truth).
+        $this->withHeaders($admin)
+            ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
+                'action' => 'adjust_distinct',
+                'expected_amount' => PaymentReconciliation::whereKey($record->id)->value('amount'),
+                'reason' => 'Second dashboard refund, cross-pair evidence.',
+            ])->assertOk();
+        $this->assertSame('20000.00', (string) $invoice->fresh()->paid_amount);
+        $this->assertSame('30000.00', (string) $payment->fresh()->refunded_amount);
+    }
+
+    // Pre-enablement 1b: suspect selection penalizes distinguishing
+    // evidence. Entry A (20000) overlaps note+instant but its stable
+    // ref contradicts the signal; entry B (10000) overlaps the note
+    // with no contradiction. Reward-only scoring picks A and presents
+    // a -5000 delta (adjust would CUT accounted); penalized scoring
+    // picks B and presents +5000.
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function suspect_scoring_penalizes_distinguishing_evidence(): void
+    {
+        [, , , $invoice, $payment] = $this->makePaidPayment(50000);
+        $admin = $this->adminHeaders();
+        $b = $this->adjustNoId($payment, $admin, 10000, [
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T09:00:00Z',
+        ]);
+        $this->webhook(null, $payment, null, 20000, 'processed', [
+            'flw_ref' => 'FLW-SUSPECT-A',
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T10:00:00Z',
+        ]);
+        $record = $this->flagged($payment)->firstOrFail();
+        $this->withHeaders($admin)
+            ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
+                'action' => 'adjust_distinct',
+                'expected_amount' => PaymentReconciliation::whereKey($record->id)->value('amount'),
+                'reason' => 'Separate larger dashboard refund.',
+            ])->assertOk();
+        $this->assertSame('30000.00', (string) $payment->fresh()->refunded_amount);
+
+        // Gateway-id signal overlapping A on note+instant, stable ref
+        // contradicting A, note overlapping B with no contradiction.
+        $this->webhook(null, $payment, 993001, 15000, 'processed', [
+            'flw_ref' => 'FLW-SUSPECT-SIGNAL',
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T10:00:00Z',
+        ]);
+        $flagged = $this->flagged($payment)->firstOrFail();
+        $this->assertTrue((bool) ($flagged->payload['possible_duplicate'] ?? false));
+        $this->assertSame((int) $b->id,
+            (int) ($flagged->payload['possible_duplicate_of_entry_id'] ?? 0));
+        $this->assertSame('10000.00', (string) ($flagged->payload['accounted_amount'] ?? ''));
+        $this->assertSame('5000.00', (string) ($flagged->payload['delta_amount'] ?? ''));
+
+        // Delta exit adds exactly the presented delta, never cuts.
+        $this->adjustRecord($admin, $flagged->id)->assertOk();
+        $this->assertSame('35000.00', (string) $payment->fresh()->refunded_amount);
+        $this->assertSame('15000.00', (string) $invoice->fresh()->paid_amount);
+        $this->assertCount(0, $this->flagged($payment));
+    }
+
+    // Pre-enablement 1c: own-refresh present-failed closure. The
+    // possible duplicate hangs off a PROCESSED (manual-confirmed)
+    // refund, whose refresh previously no-opped without polling.
+    // Absence in the list must not dismiss it; the list showing it
+    // failed closes it truthfully, refund stays processed.
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function own_refresh_list_failed_closes_pending_possible_duplicate(): void
+    {
+        [, $invoice, $payment, $refundId, $admin] = $this->manualSettle(50000, 20000);
+        $this->webhook($refundId, $payment, 993101, 20000, 'pending');
+        $record = $this->flagged($payment)->firstOrFail();
+        $this->assertTrue((bool) ($record->payload['possible_duplicate'] ?? false));
+        $this->assertSame('pending', $record->payload['gateway_status'] ?? null);
+
+        // Own refresh, complete list WITHOUT the id: absence never
+        // auto-dismisses a possible-duplicate flag.
+        $items = [];
+        Http::fake(function ($request) use (&$items) {
+            parse_str(parse_url($request->url(), PHP_URL_QUERY) ?? '', $query);
+            $data = (($query['page'] ?? '1') === '1') ? $items : [];
+
+            return Http::response(['status' => true, 'data' => $data,
+                'meta' => ['pageCount' => 1]], 200);
+        });
+        $this->withHeaders($admin)
+            ->postJson("/api/v1/admin/refunds/{$refundId}/refresh");
+        $this->assertSame('flagged', $record->fresh()->status);
+        $this->assertSame(Refund::STATUS_PROCESSED, Refund::find($refundId)->status);
+
+        // Own refresh list shows it failed: closes truthfully.
+        $items = [[
+            'id' => 993101, 'amount' => 2000000, 'status' => 'failed',
+            'merchant_note' => 'Refund #' . $refundId . ': parent request',
+        ]];
+        $this->withHeaders($admin)
+            ->postJson("/api/v1/admin/refunds/{$refundId}/refresh");
+        $this->assertSame('resolved_dismissed', $record->fresh()->status);
+        $this->assertSame('failed', $record->fresh()->payload['gateway_status'] ?? null);
+        $this->assertSame(Refund::STATUS_PROCESSED, Refund::find($refundId)->status);
+        $this->assertSame('20000.00', (string) $payment->fresh()->refunded_amount);
+        $this->assertSame('30000.00', (string) $invoice->fresh()->paid_amount);
+        $this->assertSame(1, GatewayRefundEntry::where('payment_id', $payment->id)->count());
+        $this->assertCount(0, $this->flagged($payment));
+    }
+
+    // Adversarial re-probe (pre-enablement): cross-pair variants and
+    // exits. Severity target: flagged, never silent.
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function reprobe_cross_pair_reverse_and_id_signal_flag(): void
+    {
+        [, , , , $payment] = $this->makePaidPayment(50000);
+        $admin = $this->adminHeaders();
+        $this->adjustNoId($payment, $admin, 15000, [
+            'flw_ref' => 'FLW-PAIR-2',
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T10:00:00Z',
+        ]);
+        $this->webhook(null, $payment, null, 15000, 'processed', [
+            'flw_ref' => 'FLW-PAIR-2',
+            'merchant_note' => 'Dashboard refund beta',
+            'created_at' => '2026-12-19T11:00:00Z',
+        ]);
+        // Reverse cross-pair beta@T1.
+        $this->webhook(null, $payment, null, 15000, 'processed', [
+            'merchant_note' => 'Dashboard refund beta',
+            'created_at' => '2026-12-19T10:00:00Z',
+        ]);
+        $record = $this->flagged($payment)->firstOrFail();
+        $this->assertTrue((bool) ($record->payload['possible_duplicate'] ?? false));
+        $this->assertSame('15000.00', (string) $payment->fresh()->refunded_amount);
+        // Merge exit (admin proves same money): accounting unmoved,
+        // pair adopted, identical replay does not re-flag.
+        $this->withHeaders($admin)
+            ->postJson("/api/v1/admin/payment-reconciliations/{$record->id}/resolve", [
+                'action' => 'dismiss',
+                'reason' => 'Same refund re-reported with crossed evidence.',
+                'expected_amount' => 15000,
+            ])->assertOk();
+        $this->webhook(null, $payment, null, 15000, 'processed', [
+            'merchant_note' => 'Dashboard refund beta',
+            'created_at' => '2026-12-19T10:00:00Z',
+        ]);
+        $this->assertCount(0, $this->flagged($payment));
+        $this->assertSame('15000.00', (string) $payment->fresh()->refunded_amount);
+        $this->assertSame(1, GatewayRefundEntry::where('payment_id', $payment->id)->count());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function reprobe_cross_pair_correction_delta_and_pending_failed(): void
+    {
+        [, , , $invoice, $payment] = $this->makePaidPayment(50000);
+        $admin = $this->adminHeaders();
+        $this->adjustNoId($payment, $admin, 15000, [
+            'flw_ref' => 'FLW-PAIR-3',
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T10:00:00Z',
+        ]);
+        $this->webhook(null, $payment, null, 15000, 'processed', [
+            'flw_ref' => 'FLW-PAIR-3',
+            'merchant_note' => 'Dashboard refund beta',
+            'created_at' => '2026-12-19T11:00:00Z',
+        ]);
+        // Cross-pair at a corrected amount: delta presented, adjust
+        // accounts the delta exactly once.
+        $this->webhook(null, $payment, null, 18000, 'processed', [
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T11:00:00Z',
+        ]);
+        $record = $this->flagged($payment)->firstOrFail();
+        $this->assertSame('3000.00', (string) ($record->payload['delta_amount'] ?? ''));
+        $this->adjustRecord($admin, $record->id)->assertOk();
+        $this->assertSame('18000.00', (string) $payment->fresh()->refunded_amount);
+        $this->assertSame('32000.00', (string) $invoice->fresh()->paid_amount);
+        $this->assertCount(0, $this->flagged($payment));
+
+        // Pending cross-pair -> failed closes; processed re-flags
+        // the same single record.
+        [, , , , $paymentB] = $this->makePaidPayment(50000);
+        $this->adjustNoId($paymentB, $admin, 15000, [
+            'flw_ref' => 'FLW-PAIR-4',
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T10:00:00Z',
+        ]);
+        $this->webhook(null, $paymentB, null, 15000, 'processed', [
+            'flw_ref' => 'FLW-PAIR-4',
+            'merchant_note' => 'Dashboard refund beta',
+            'created_at' => '2026-12-19T11:00:00Z',
+        ]);
+        $this->webhook(null, $paymentB, 993201, 15000, 'pending', [
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T11:00:00Z',
+        ]);
+        $pending = $this->flagged($paymentB)->firstOrFail();
+        $this->assertTrue((bool) ($pending->payload['possible_duplicate'] ?? false));
+        $this->webhook(null, $paymentB, 993201, 15000, 'failed', [
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T11:00:00Z',
+        ]);
+        $this->assertCount(0, $this->flagged($paymentB));
+        $this->assertSame('resolved_dismissed', $pending->fresh()->status);
+        $this->webhook(null, $paymentB, 993201, 15000, 'processed', [
+            'merchant_note' => 'Dashboard refund alpha',
+            'created_at' => '2026-12-19T11:00:00Z',
+        ]);
+        $reflagged = $this->flagged($paymentB)->firstOrFail();
+        $this->assertSame((int) $pending->id, (int) $reflagged->id);
+        $this->assertSame('15000.00', (string) $paymentB->fresh()->refunded_amount);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function reprobe_own_refresh_processed_then_failed_contradiction(): void
+    {
+        [, , $payment, $refundId, $admin] = $this->manualSettle(50000, 20000);
+        $this->webhook($refundId, $payment, 993301, 25000, 'pending');
+        $record = $this->flagged($payment)->firstOrFail();
+        $items = [[
+            'id' => 993301, 'amount' => 2500000, 'status' => 'processed',
+            'merchant_note' => 'Refund #' . $refundId . ': parent request',
+        ]];
+        Http::fake(function ($request) use (&$items) {
+            parse_str(parse_url($request->url(), PHP_URL_QUERY) ?? '', $query);
+            $data = (($query['page'] ?? '1') === '1') ? $items : [];
+
+            return Http::response(['status' => true, 'data' => $data,
+                'meta' => ['pageCount' => 1]], 200);
+        });
+        $this->withHeaders($admin)
+            ->postJson("/api/v1/admin/refunds/{$refundId}/refresh");
+        $this->assertSame('flagged', $record->fresh()->status);
+        $this->assertSame('processed', $record->fresh()->payload['gateway_status'] ?? null);
+        $this->assertSame('5000.00', (string) ($record->fresh()->payload['delta_amount'] ?? ''));
+        $this->assertSame('20000.00', (string) $payment->fresh()->refunded_amount);
+
+        // Later failed list contradicts the processed sighting:
+        // stays flagged, delta exit unpoisoned.
+        $items = [[
+            'id' => 993301, 'amount' => 2500000, 'status' => 'failed',
+            'merchant_note' => 'Refund #' . $refundId . ': parent request',
+        ]];
+        $this->withHeaders($admin)
+            ->postJson("/api/v1/admin/refunds/{$refundId}/refresh");
+        $this->assertSame('flagged', $record->fresh()->status);
+        $this->adjustRecord($admin, $record->id)->assertOk();
+        $this->assertSame('25000.00', (string) $payment->fresh()->refunded_amount);
+        $this->assertCount(0, $this->flagged($payment));
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function reprobe_evidence_score_unit(): void
+    {
+        $ledger = app(\App\Features\Payments\Services\GatewayRefundLedger::class);
+        $signal = [
+            'stable_refs' => ['SB'], 'note_texts' => ['alpha'],
+            'created_instants' => [2000],
+            'pairs' => [['stable_ref' => 'SB', 'note_text' => 'alpha',
+                'created_instant' => 2000]],
+        ];
+        $contradicted = [
+            'stable_refs' => ['SA'], 'note_texts' => ['alpha'],
+            'created_instants' => [2000],
+            'pairs' => [['stable_ref' => 'SA', 'note_text' => 'alpha',
+                'created_instant' => 2000]],
+        ];
+        $clean = [
+            'stable_refs' => [], 'note_texts' => ['alpha'],
+            'created_instants' => [1000],
+            'pairs' => [['stable_ref' => null, 'note_text' => 'alpha',
+                'created_instant' => 1000]],
+        ];
+        // Note+instant overlap (100) minus stable contradiction
+        // (-100) = 0, below note overlap minus instant
+        // contradiction (60-40=20).
+        $this->assertSame(0, $ledger->evidenceScore($signal, $contradicted));
+        $this->assertSame(20, $ledger->evidenceScore($signal, $clean));
+        // Cross-pair union: each value present, never together.
+        $cross = [
+            'stable_refs' => [], 'note_texts' => ['alpha', 'beta'],
+            'created_instants' => [1000, 2000],
+            'pairs' => [
+                ['stable_ref' => null, 'note_text' => 'alpha', 'created_instant' => 1000],
+                ['stable_ref' => null, 'note_text' => 'beta', 'created_instant' => 2000],
+            ],
+        ];
+        $noStable = $signal;
+        $noStable['stable_refs'] = [];
+        $this->assertFalse($ledger->evidencePairSeenTogether($noStable, $cross));
+        $this->assertSame(50, $ledger->evidenceScore($noStable, $cross)); // 60+40-50
+        $exact = $cross;
+        $exact['pairs'][] = ['stable_ref' => null, 'note_text' => 'alpha',
+            'created_instant' => 2000];
+        $this->assertTrue($ledger->evidencePairSeenTogether($noStable, $exact));
+        $this->assertSame(100, $ledger->evidenceScore($noStable, $exact));
+        // Legacy union without pairs: pair unproven.
+        $legacy = $cross;
+        $legacy['pairs'] = [];
+        $this->assertFalse($ledger->evidencePairSeenTogether($noStable, $legacy));
+    }
+
     // Helpers -----------------------------------------------------------
     private function makePaidPayment(float $amount): array
     {

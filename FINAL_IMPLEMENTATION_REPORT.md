@@ -1,30 +1,34 @@
 # School Digital Platform — Final Implementation Report
 
-**Date:** 2026-12-19 · **Status: PRD set PUSHED to remote main `a74fe90`
-(local HEAD `4b4577a`, same tree); final-audit P0/P1 fix pass is LOCAL
-ONLY on top — not committed, not pushed, not deployed.**
+**Date:** 2026-12-19 · **Status: final-audit set PUSHED to remote main
+`afd4d95` (local HEAD `17c1ff8`, same tree); the PRD-closure pass
+below (refund pre-enablement backlog + re-probe, perf/a11y evidence,
+Playwright 12-journey extension) is LOCAL ONLY on top — not
+committed, not pushed, not deployed. Push decision is the owner's.**
 The untracked `.github/workflows/ci.yml` is preserved separately
-(fixed in place, still untracked — the GitHub App cannot push
-workflow files, so CI does not exist in the remote yet).
-`frontend/public/og-image.png` is tracked in the local tree but was
-absent from the pushed remote snapshot `a74fe90`, so OG images 404
-in production until the owner UI-commits it (or a push route that
-carries binaries is used). **Refunds remain gated OFF**
-(`REFUNDS_ENABLED=false`, server-enforced) with the §8
-pre-enablement backlog unchanged (pair-aware evidence, suspect
-scoring, own-refresh failed closure, re-probe, sandbox run); the
-final-audit pass added maker-checker (approver/manual-confirm/
-mark-failed actor != requester) behind the same gate.
+(still untracked — the GitHub App cannot push workflow files, so CI
+does not exist in the remote yet) and `frontend/public/og-image.png`
+still needs the owner's UI commit. **Refunds remain gated OFF**
+(`REFUNDS_ENABLED=false`, server-enforced, default false in code
+config / `.env.example` / `render.yaml` / `docker-compose.yml`).
+The local pre-enablement backlog is now closed (pair-aware
+evidence, suspect-scoring penalty, own-refresh failed closure,
+adversarial re-probe — §8), but enabling still requires a sandbox
+refund run on both gateways, CI on the exact tree, and the owner's
+explicit enablement decision.
 
 > **Headline verdict:** The platform is feature-complete against the PRD
 > locally — public site, admissions (fee/scheduling/letter/enrollment),
 > parent/admin/teacher/student portals, assignments, Paystack + Flutterwave
-> payments, and notifications — with a green 425-test backend suite (409 at PRD push + 16 final-audit regressions) and a clean frontend
-> lint/type/build. It is **not production-ready as operated**: it has never
-> been deployed, never run against gateway sandboxes, never run in a real
-> browser (Chromium unavailable in this environment), CI is not yet in the
-> remote repo, and refunds must stay off until their pre-enablement backlog
-> clears. Section 10 assesses the PRD definition of done honestly.
+> payments, and notifications — with a green 432-test backend suite
+> (425 at final-audit push + 7 refund-backlog/re-probe regressions;
+> 4008 assertions) and a clean frontend lint/type/build. It is **not
+> production-ready as operated**: it has never been deployed, never
+> run against gateway sandboxes, never run in a real browser
+> (Chromium unavailable in this environment — exact blocker in §5),
+> CI is not yet in the remote repo, and refunds must stay off until
+> the sandbox run + owner decision. Section 10 assesses the PRD
+> definition of done honestly.
 
 All measurements in this report are **local** (this machine, empty/seedless
 data unless stated) and are labelled as such. Nothing here is a production
@@ -128,10 +132,10 @@ Status key: **Done (local)** = implemented and test-covered locally;
 | 2 Architecture | Done | `ARCHITECTURE.md`; feature-folder backend, route boundaries, auth/payment/notification/audit design. Assignments domain implemented (see chunk 6 note in §1). |
 | 3 Design system | Done (local) | Token palette/type/spacing, buttons/forms/cards/tables/badges, loading/empty/error states, focus-visible styles, skip link, 44px touch targets, reduced-motion support. Not verified in a real browser. |
 | 4 Public website | Done (local) | All PRD routes exist (`/`, about, academics ×4, admissions ×5, school-tour, student-life, facilities, achievements, gallery, news + slug, events, contact, faq, privacy, terms). Testimonials, WhatsApp CTA, map, JSON-LD, gallery video added chunk 3. Content is template/demo until the school supplies real copy/photos; OG image file exists locally but still needs the owner's UI commit to reach the remote (see §9). |
-| 5 Test public site | Partial | Playwright specs written (`homepage`, `phase5`, `public-site`: routes, SEO, a11y basics, responsive overflow, mocked forms) but **never run** — no Chromium in this environment. Lint/type/build green; static a11y checks in §7. |
+| 5 Test public site | Partial | Playwright specs (5 files, 166 listed, 12-journey map) but **never run** — Chromium headless shell absent in this environment (§5). Lint/type/build green; static a11y checks in §7. |
 | 6 Authentication | Done (local) | Login/logout, reset, verification, expiry, RBAC, throttling, shared session handling. Bearer-token storage is an accepted risk (above). |
 | 7 Admissions | Done (local) | Full workflow: enquiry/tour → multi-step application → documents → application fee (gateway) → review → exam/interview scheduling → decision → letter (HTML-printable, not PDF) → enrollment conversion; tracking by number + email/token; admin queue, messaging, CSV export, audit. |
-| 8 Test admissions | Done (local) | `AdmissionsTest` + `AdmissionsCompletionTest` in the 409-test suite; fee/tracking Playwright journeys added chunk 5 (not run). |
+| 8 Test admissions | Done (local) | `AdmissionsTest` + `AdmissionsCompletionTest` in the 432-test suite; fee/tracking Playwright journeys (not run). |
 | 9 Parent portal | Done (local) | Dashboard, children, fees/balances, payment history, receipts, results, attendance, timetable, announcements, calendar, documents, messages, notifications + preferences, settings, read-only child assignments/submissions/grades. |
 | 10 Test parent portal | Done (local) | Portal feature tests (ownership scoping, multiple children, receipts, results/attendance, documents, communications, dashboard/settings). No browser run. |
 | 11 Admin portal | Done (local) | Dashboard, students, parents, teachers, classes, subjects, sessions/terms, admissions, attendance, results, fees, payments, refunds (gated), announcements, messages, calendar, news, events, gallery, testimonials, documents, reports + CSV, audit logs, officers, settings. |
@@ -163,89 +167,117 @@ Status key: **Done (local)** = implemented and test-covered locally;
   settings. **Student (9):** dashboard, timetable, attendance, results,
   assignments (+ `[id]` submit), announcements, documents, settings.
 
-## 5. Test evidence (this chunk, local)
+## 5. Test evidence (PRD-closure pass, local)
 
-- **Backend:** `php artisan test` → **425 tests, 3913 assertions, exit 0** (final-audit pass; PG16.16 fresh migrate+seed and 67 targeted tests — FinalAudit/AdmissionsCompletion/Refunds/AssignmentsStudentPortal — green on PostgreSQL)
-  (~30 s, in-memory SQLite). PHPUnit flags all 425 as "warnings" solely
-  because there is no local `backend/.env` file (`file_get_contents`
-  notice); `phpunit.xml` supplies the test environment. No failures.
-  Earlier chunks additionally spot-checked money paths on PostgreSQL 16;
-  the full suite has not been run end-to-end on PG16 in this chunk.
-- **Frontend:** `npm run lint` clean, `npm run type-check` clean,
-  `npm run build` succeeds — 81 pages (incl. teacher/student notifications), lint + type-check clean, ~25 s wall on this machine.
-- **Migrations:** fresh SQLite database migrates cleanly through all
-  45 migrations including the two chunk migrations
-  (`000100_admissions_completion_schema`,
-  `000110_public_site_notifications_schema`).
-- **Playwright:** 3 pre-existing spec files + new
-  `frontend/tests/e2e/prd-completion.spec.ts` (8 tests × 2 projects:
-  fee checkout with server-derived amount, paid fee + schedule + letter,
-  tracking error, full-admin vs finance-officer reports, officers
-  create/list, notifications mark-all-read + preference toggle,
-  unauthenticated portal denial). `--list` parses all 16; **execution not
-  run** — Playwright's Chromium is not installed
-  (`~/.cache/ms-playwright/chromium-1243/.../chrome` absent) and no system
-  Chrome/Chromium exists on this machine. First run instructions:
+- **Backend:** `php artisan test` → **432 tests, 4008 assertions,
+  exit 0** (~35 s, in-memory SQLite; 425 at final-audit push + 7 new
+  refund pre-enablement/re-probe regressions in
+  `PossibleDuplicateCompositionTest`). PHPUnit flags all 432 as
+  "warnings" solely because there is no local `backend/.env` file
+  (`file_get_contents` notice); `phpunit.xml` supplies the test
+  environment. No failures. Money/refund subset (176 tests incl.
+  ledger/evidence/gate/composition) green separately.
+  **PostgreSQL 16 spot-check NOT rerun this pass: no PostgreSQL or
+  Docker binary exists in this VM** (`psql`/`postgres`/`docker`
+  absent), so the earlier PG16 money evidence (240/240) stands as
+  prior evidence only and must be re-run in CI.
+- **Frontend:** `npm run lint` clean (~25 s), `npm run type-check`
+  clean (~13 s), `npm run build` succeeds (~31 s wall, local VM).
+- **Migrations:** fresh SQLite database migrates cleanly (used for
+  the §6 API timings; all migrations incl. assignments/final-audit).
+- **Playwright:** 5 spec files, **166 tests listed** (`--list`,
+  2 projects: chromium + Mobile Chrome) covering the PRD 12
+  journeys (map in `frontend/tests/e2e/prd-journeys.spec.ts`):
+  public/SEO/responsive, tour/contact, admissions apply,
+  tracking + application fee (mocked API, server-derived amount),
+  parent notifications, admin reports/officers, **teacher
+  assignment create+publish, student assignment submit + graded
+  lock, modal-typing/focus regression, session-expiry 401 →
+  login with return-to + token cleared**, unauthenticated denial.
+  **Execution attempted and blocked — not run:**
+  `browserType.launch: Executable doesn't exist at
+  ~/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell`
+  and no system Chrome/Chromium on this machine. First run:
   `cd frontend && npx playwright install chromium && npm test`
-  (config is portable; `PLAYWRIGHT_CHROMIUM_PATH` can point at a system
-  browser instead).
+  (or `PLAYWRIGHT_CHROMIUM_PATH` to a system browser). Specs are
+  written against the mocked API contract; they are not browser
+  evidence until that run happens.
 
 ## 6. Performance — local measurements only
 
-Measured 2026-12-19 on this machine against the production build
-(`next start`) and a local Laravel server on an **empty** migrated SQLite
-database. These numbers say "no obvious local bottleneck"; they are not
-production, network, or real-data figures. **Lighthouse was not run — it is
-not installed and no browser is available. No Core Web Vitals data exists.**
+Measured 2026-12-19 on this local VM against the production build
+and a local Laravel server (`php artisan serve`) on an **empty**
+migrated SQLite database. These numbers say "no obvious local
+bottleneck"; they are not production, network, or real-data
+figures. **Lighthouse was not run — it is not installed and no
+browser is available. No Core Web Vitals data exists.**
 
-- **Bundle:** 77 JS chunks totalling ~1.46 MB uncompressed across all
-  routes (per-route load is a subset; Next 16/Turbopack no longer prints
-  First Load JS). Largest chunk 229 KB (~72 KB gzip). One CSS file, 41 KB.
-  Code splitting is per-route by framework default.
-- **Prerendered HTML:** 75 static HTML files; largest `/faq` 56 KB,
-  home 45 KB, `/admissions/track` 32 KB, `/gallery` 32 KB (uncompressed).
-- **Frontend TTFB (localhost, warm):** 2.4–3.8 ms across `/`, `/admissions`,
-  `/admissions/track`, `/gallery`, `/faq`; first hit ≤ 38 ms.
-- **API (localhost, empty DB, warm):** `/api/v1/health`,
-  `/settings/school`, `/news`, `/events`, `/gallery`, `/testimonials` all
-  200 in ~11–15 ms. Payloads were trivial (empty tables); query behaviour
-  under real school data volumes (N+1, report aggregates) is unmeasured.
-- **Images:** public news/events/gallery use plain `<img loading="lazy">`
-  with alt text because remote image hosts are deploy-configured;
-  `next/image` optimization is therefore not applied to CMS imagery — a
-  known perf trade-off to revisit once the production image host is fixed.
-- **Caching:** public pages ISR at 5 minutes; API responses are uncached
-  beyond framework defaults. No CDN is configured (no deployment).
+- **Bundle (build output):** 91 JS chunks totalling ~1.84 MB
+  uncompressed (~564 KB gzip) across all routes (per-route load is
+  a subset; Next 16/Turbopack prints no First Load JS). Largest
+  chunk 224 KB (~70 KB gzip), next 158 KB (~43 KB gzip). One CSS
+  file, 42 KB. Code splitting is per-route by framework default.
+- **Prerendered HTML:** 87 static HTML files; largest `/faq` 55 KB,
+  home 44 KB, `/admissions` 44 KB, `/gallery` 31 KB (uncompressed).
+- **API (localhost, empty DB, 5 hits each, warm):** all 200 —
+  `/api/v1/health` 13–20 ms, `/settings/school` ~16 ms,
+  `/news`, `/events`, `/gallery`, `/testimonials` ~13–16 ms.
+  First hit after boot ~0.50 s (health) / ~75 ms (settings).
+  Payloads were trivial (empty tables, 26–589 B); query behaviour
+  under real school data volumes (N+1, report aggregates) is
+  unmeasured.
+- **Build/tooling wall time (local VM):** lint ~25 s, type-check
+  ~13 s, production build ~31 s, backend suite ~35 s.
+- **Images:** public news/events/gallery use plain
+  `<img loading="lazy">` with alt text because remote image hosts
+  are deploy-configured; `next/image` optimization is therefore
+  not applied to CMS imagery — a known perf trade-off to revisit
+  once the production image host is fixed.
+- **Caching:** public pages ISR at 5 minutes; API responses are
+  uncached beyond framework defaults. No CDN is configured (no
+  deployment).
 
 ## 7. Accessibility — local static checks only
 
-Static source checks + computed contrast (WCAG relative-luminance formula)
-on the design tokens. **No axe/Lighthouse run (unavailable), no
-screen-reader test, no keyboard walkthrough in a browser.**
+Static source checks + computed contrast (WCAG relative-luminance
+formula) on the design tokens and component colour pairs, rerun
+2026-12-19 over 150 `.tsx` files / 91 `page.tsx` routes. **No
+axe/Lighthouse run (unavailable), no screen-reader test, no
+keyboard walkthrough in a browser** (Chromium blocker, §5).
 
-Passing:
-- Skip link to `#main-content`, header/footer landmarks, single `h1` per
-  public route (asserted in specs, not yet run).
-- All 16 `<img>` tags in `src/` carry `alt`; 49 `<label>` tags and
-  38 `aria-label`s across 131 `.tsx` files; form errors use `role="alert"`
-  (16 alert/live usages); notification preference toggles and officer role
-  selects have explicit `aria-label`s.
-- Global `:focus-visible` outline, button/input focus rings, 44px minimum
-  control height, `prefers-reduced-motion` block.
-- Contrast (computed): body text on background **14.32:1**, muted text
-  **5.74:1**, neutral-500 small text **5.88:1**, white on primary button
-  **8.87:1**, secondary **6.83:1**, accent **10.64:1**, error text
-  **6.34:1**, success **5.38:1** — all pass WCAG AA for normal text.
+Contrast (computed, AA normal text = 4.5:1):
+- Body text on bg **14.32:1**, muted **5.74:1** (surface 6.20:1),
+  neutral-500 **5.45:1** (surface 5.88:1), white on primary-700
+  button **8.87:1**, primary-700 link on bg **8.14:1**, white on
+  secondary-700 **6.83:1** / secondary-600 **4.88:1**, white on
+  accent-600 **8.66:1**, error **5.87:1**, success **4.99:1**,
+  info **6.54:1**, alert pairs (blue/green/amber/red 800-on-50)
+  **6.8–8.0:1**, footer neutral-400 on neutral-900 **5.83:1**,
+  **WhatsApp white on `#075e54` = 7.67:1** — all pass AA.
+- Warning token on bg is **4.48:1** (marginal AA-normal fail) but
+  no `text-warning` usage exists in `src/`; warning surfaces use
+  amber-800-on-amber-50/100 (6.84:1+). Border-strong on bg is
+  1.83:1 (decorative border, not text/UI-component boundary
+  relied on alone); focus outline primary-600 is 6.15:1.
+- **Fixed this pass:** admissions step-indicator completed-step
+  label `text-green-600` (3.30:1, AA fail) → `text-green-700`
+  (5.02:1). No other sub-AA text class usage found
+  (`text-neutral-400` appears only on the dark footer, 5.83:1).
 
-Fixed in the final-audit pass:
-- **WhatsApp button:** was white text on `#25d366` = **1.98:1**; now
-  white on `#075e54` ≈ **7.5:1** (AA).
-- Input placeholder raised from `neutral-400` (2.65:1) to
-  `neutral-500`. Placeholders
-  are not labels here (every field is labelled), but hint text should not
-  rely on placeholder alone.
-- Dialogs/menus, focus trapping, and touch-target sizes beyond the shared
-  primitives are unverified without a browser run.
+Static scan:
+- All 16 `<img>` tags carry `alt`; 55 `<label>` tags, 43
+  `aria-label`s, 23 `role="alert"/"status"`/`aria-live` usages.
+  Checkbox/radio controls without id/aria-label are wrapped in
+  `<label>` with visible text; score/remarks grid inputs carry
+  per-student `aria-label`s. No positive `tabIndex`, no
+  `href="#"`, no `autoFocus`.
+- Single `h1` per page file (no multiples); homepage `h1` lives
+  in `HeroSection`. Skip link, landmarks, `:focus-visible`
+  outline, 44px minimum control height, `prefers-reduced-motion`.
+- Modal: `role="dialog"`, `aria-modal`, `aria-labelledby`,
+  focus trap + Escape + focus restore in `components/ui/Modal.tsx`;
+  the modal-typing regression is now a Playwright spec (not run,
+  §5). Dialog/menu behaviour in a real browser remains unverified.
 
 ## 8. Security & payments summary
 
@@ -268,13 +300,39 @@ Fixed in the final-audit pass:
 
 ### Refund gate (do not enable yet)
 
-`REFUNDS_ENABLED=false` by default; creation/approval/retry are refused
-server-side and hidden in UI, while gateway webhook truth-recording,
-reconciliation and read-only views keep working (`RefundGateTest`).
-Pre-enablement backlog, all required before flipping the flag:
-pair-aware gateway-evidence matching (one silent equal-amount merge case
-remains), suspect-scoring penalty, own-refresh failed closure, a re-probe
-of historical gateway entries, and a sandbox refund run end-to-end.
+`REFUNDS_ENABLED=false` by default (code config, `.env.example`,
+`render.yaml`, `docker-compose.yml` — spot-checked this pass);
+creation/approval/retry are refused server-side (403) and hidden in
+UI, while gateway webhook truth-recording, refresh, reconciliation
+and read-only views keep working (`RefundGateTest`).
+
+**Local pre-enablement backlog closed 2026-12-19** (regressions +
+adversarial re-probe in `PossibleDuplicateCompositionTest`; detail
+in `DEPLOYMENT.md` §7):
+(a) pair-aware retained evidence — cross-pair note+instant
+(alpha@T1 + beta@T2 retained, alpha@T2 signalled; formerly silent
+15k-accounted/30k-truth merge) flags a possible duplicate, never
+silently merges; exact pairs/stable-ref replays still merge;
+(b) suspect-scoring penalty — distinguishing evidence penalized at
+overlap weight + cross-pair penalty, so the presented delta is
+computed against the least-contradicted entry and does not cut
+accounted money wrongly; (c) own-refresh present-failed closure —
+refreshing a processed refund with a pending possible-duplicate
+polls the list (failed closes truthfully, processed updates,
+absence never dismisses). Re-probe compositions (cross-pair both
+directions, correction delta, pending→failed→processed, merge/
+distinct/dismissal exits, own-refresh processed→failed
+contradiction, equal-amount distinct) all land **flagged, never
+silent**, each with an admin exit. No child-agent re-probe was
+possible in this environment (depth limit); the re-probe was run
+as first-party adversarial tests, which is weaker than a fully
+independent probe — noted honestly.
+
+**Still required before enabling:** sandbox refund run on both
+gateways (partial + full, webhook + refresh, invoice reopen/receipt
+void exactly once, Flutterwave webhook shape vs real sandbox
+payload), CI green on the exact tree (incl. Docker + PG16 money),
+and the owner's explicit enablement decision. Gate stays OFF.
 
 ## 9. Known limitations & owner steps
 
@@ -283,39 +341,46 @@ Known limitations:
    monitoring exists yet.
 2. No gateway sandbox run (Paystack/Flutterwave test keys) — payments are
    verified only against mocks/fakes in the test suite.
-3. No browser E2E run ever (Chromium unavailable here); Playwright specs
-   are written and parse, nothing more.
-4. Refunds gated OFF with the backlog in §8.
-6. Admission letter is HTML-printable, not PDF.
-7. Template/demo content and legal text must be replaced with the
+3. No browser E2E run ever (Chromium headless shell absent here,
+   §5); Playwright specs (166 listed) are written and parse,
+   nothing more.
+4. Refunds gated OFF; local backlog closed, sandbox run + owner
+   enablement decision outstanding (§8).
+5. Admission letter is HTML-printable, not PDF.
+6. Template/demo content and legal text must be replaced with the
    school's real content, photos, fees, and reviewed privacy/terms.
-8. WhatsApp button contrast fixed in the final-audit pass (dark teal, AA); CMS images not optimized (§6).
-9. Bearer-token storage accepted risk; old credential in git history
+7. CMS images not optimized (§6); warning token 4.48:1 on bg if
+   ever used as text (§7).
+8. Bearer-token storage accepted risk; old credential in git history
    decision pending.
-10. Perf/a11y evidence is local/static only (§6–7).
+9. Perf/a11y evidence is local/static only (§6–7); PG16 money
+   evidence is prior-pass only until CI reruns it (§5).
 
 Owner steps checklist (in order):
-- [x] PRD-completion set pushed to remote main `a74fe90` (owner-approved).
-- [ ] Review and approve the local final-audit P0/P1 fix pass for
-      commit/push (nothing in this report authorizes that step).
-- [ ] UI-commit `.github/workflows/ci.yml` and `frontend/public/og-image.png`
-      to the remote (the GitHub App cannot push workflow files; without
-      this there is no CI, and the OG image — tracked locally but absent
-      from remote `a74fe90` — 404s in production).
+- [x] Final-audit set pushed to remote main `afd4d95` (owner-approved).
+- [ ] Review and approve this local PRD-closure pass for commit/push
+      (nothing in this report authorizes that step; push decision
+      is the owner's).
+- [ ] UI-commit `.github/workflows/ci.yml` and
+      `frontend/public/og-image.png` to the remote (the GitHub App
+      cannot push workflow files; without this there is no CI and
+      the OG image 404s in production).
+- [ ] CI green on the exact tree, including Docker builds and the
+      PostgreSQL 16 money/auth suites.
 - [ ] Decide git-history credential handling (rewrite vs rotate/accept).
-- [ ] Provision production (Render blueprint or Compose host): Postgres 16,
-      env secrets, mail provider, storage, domain/TLS; run first deploy
-      per `DEPLOYMENT.md` §3–5; verify backup + test-restore (§9).
-- [ ] Gateway sandbox: Paystack + Flutterwave test keys, webhook URLs,
-      full fee + school-fee flows, failure/cancel/duplicate-webhook cases
-      (PRD phase 14) before any live key.
-- [ ] Install Chromium somewhere (CI or local) and run the Playwright
-      suite; fix what it finds. Add it to CI.
-- [ ] Replace demo content/legal text; confirm fees, calendar, contacts.
-- [ ] Only after §8 backlog + sandbox refund run: consider
-      `REFUNDS_ENABLED=true`.
-- [ ] Post-deploy smoke checklist (`DEPLOYMENT.md` §11), monitoring/
-      alerting, admin recovery procedure rehearsal.
+- [ ] Gateway sandbox: Paystack + Flutterwave test keys, webhook
+      URLs, full fee + school-fee flows, failure/cancel/duplicate-
+      webhook cases, **and the sandbox refund run** (`DEPLOYMENT.md`
+      §7) before any live key.
+- [ ] Install Chromium (CI or local) and run the Playwright suite
+      (166 tests); fix what it finds.
+- [ ] Staging deploy per `DEPLOYMENT.md` §3–5 (Postgres 16, env
+      secrets, SMTP, storage, domain/TLS); backup + test-restore;
+      monitoring/alerting wiring (§10.5); post-deploy smoke (§11).
+- [ ] Replace demo content/legal text; confirm fees, calendar,
+      contacts; legal sign-off on privacy/terms.
+- [ ] Only after the sandbox refund run + CI: owner's explicit
+      decision on `REFUNDS_ENABLED=true`.
 
 ## 10. Definition-of-done assessment (PRD §21)
 
@@ -329,8 +394,9 @@ Owner steps checklist (in order):
   perf/a11y are local/static only; E2E written but never run;
   production-readiness not done (no deployment).
 - *No critical unresolved functional defects:* None known locally; the
-  silent equal-amount refund-evidence merge is contained by the refund
-  gate, not fixed.
+  former silent equal-amount refund-evidence merge is fixed locally
+  and re-probed flagged-not-silent (§8); the refund gate remains
+  OFF pending sandbox proof + owner decision.
 - *No critical authorization/security defects:* None known; accepted risks
   documented (§8).
 - *No broken critical user journey:* None known at API level; browser
@@ -341,13 +407,13 @@ Owner steps checklist (in order):
   specs written, not run).
 - *No unexplained console/build errors:* Build/lint/type clean; console
   unverified without a browser.
-- *Critical workflows have test coverage:* Yes at API level (409 tests);
-  browser coverage pending first run.
+- *Critical workflows have test coverage:* Yes at API level (432 tests);
+  browser coverage pending first run (166 specs listed).
 - *Final implementation report complete:* This document.
 
 **Bottom line:** code-complete and test-covered locally; the remaining work
 is operational proof — CI in repo, sandbox gateways, browser E2E, first
-deployment, real content — plus the refund-gate backlog. None of that
+deployment, real content — plus the refund sandbox run and enablement decision. None of that
 should be skipped or claimed done.
 
 ## 11. Files changed by major phase/chunk

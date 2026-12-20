@@ -722,7 +722,8 @@ class GatewayRefundLedger
      *
      * @return array{stable_refs: array, note_texts: array,
      *               created_instants: array, note_refund_ids: array,
-     *               gateway_entry_ids: array, proof_references: array}
+     *               gateway_entry_ids: array, proof_references: array,
+     *               pairs: array}
      */
     public function evidenceFromSignal(array $signal, ?Payment $payment = null): array
     {
@@ -762,6 +763,18 @@ class GatewayRefundLedger
         if (!empty($raw['proof_reference']) && is_scalar($raw['proof_reference'])) {
             $evidence['proof_references'][] = (string) $raw['proof_reference'];
         }
+        // Pair-aware retention: the strong values THIS sighting
+        // carried together. The union lists alone cannot tell
+        // alpha@T1 + beta@T2 (two sightings) from alpha@T2 (a
+        // cross-pair combination never seen together, which may be
+        // distinct money and must flag, never silently merge).
+        if ($stableRef !== null || $noteText !== null || $instant !== null) {
+            $evidence['pairs'][] = [
+                'stable_ref' => $stableRef,
+                'note_text' => $noteText,
+                'created_instant' => $instant,
+            ];
+        }
 
         return $evidence;
     }
@@ -772,6 +785,7 @@ class GatewayRefundLedger
             'stable_refs' => [], 'note_texts' => [],
             'created_instants' => [], 'note_refund_ids' => [],
             'gateway_entry_ids' => [], 'proof_references' => [],
+            'pairs' => [],
         ];
     }
 
@@ -880,6 +894,75 @@ class GatewayRefundLedger
     }
 
     /**
+     * Pair-aware identity check for a signal carrying BOTH a
+     * specific note and a precise instant: true only when one
+     * retained sighting carried that exact note+instant together.
+     * False when each value appears in the retained union but no
+     * sighting paired them (cross-pair: alpha@T1 + beta@T2 retained,
+     * alpha@T2 signalled — possibly distinct money), and false for
+     * legacy retained sets with no pairs (unproven pairs flag
+     * rather than silently merge). Null when the signal lacks a
+     * note or an instant, so the pair rule does not apply.
+     */
+    public function evidencePairSeenTogether(array $signalEvidence, array $retained): ?bool
+    {
+        $notes = (array) ($signalEvidence['note_texts'] ?? []);
+        $instants = (array) ($signalEvidence['created_instants'] ?? []);
+        if ($notes === [] || $instants === []) {
+            return null;
+        }
+        foreach ((array) ($retained['pairs'] ?? []) as $pair) {
+            if (is_array($pair)
+                && in_array($pair['note_text'] ?? null, $notes, true)
+                && in_array($pair['created_instant'] ?? null, $instants, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Suspect score: strong-evidence overlap REWARDED, distinguishing
+     * evidence PENALIZED at the same weight (both sides carry a
+     * channel and no retained value matches — a differing stable ref
+     * is an identity-grade contradiction, not a detail a note+instant
+     * overlap can outvote), and a cross-pair note+instant (each in
+     * the union, never seen together) penalized further. Reward-only
+     * scoring could pick a contradicted entry as the suspect and
+     * present a negative delta whose adjust would cut accounted
+     * money wrongly; penalized scoring prefers the entry the signal
+     * does not contradict.
+     */
+    public function evidenceScore(array $signalEvidence, array $retained): int
+    {
+        $score = 0;
+        foreach (['stable_refs' => 100, 'note_texts' => 60,
+            'created_instants' => 40] as $key => $weight) {
+            $signalValues = (array) ($signalEvidence[$key] ?? []);
+            $retainedValues = (array) ($retained[$key] ?? []);
+            if ($signalValues === [] || $retainedValues === []) {
+                continue;
+            }
+            $score += array_intersect($signalValues, $retainedValues) !== []
+                ? $weight : -$weight;
+        }
+        if ($this->evidencePairSeenTogether($signalEvidence, $retained) === false
+            && array_intersect(
+                (array) ($signalEvidence['note_texts'] ?? []),
+                (array) ($retained['note_texts'] ?? []),
+            ) !== []
+            && array_intersect(
+                (array) ($signalEvidence['created_instants'] ?? []),
+                (array) ($retained['created_instants'] ?? []),
+            ) !== []) {
+            $score -= 50;
+        }
+
+        return $score;
+    }
+
+    /**
      * Accounted entry a new gateway signal may merely be
      * re-reporting: money already in accounting under a manual /
      * no-id / synthetic identity, so a signal carrying a real
@@ -887,9 +970,14 @@ class GatewayRefundLedger
      * be new money. With $includeStrongIdentity (a no-id signal
      * after an id-accounted entry — the symmetric direction) real
      * gateway-id entries are suspects too. Suspect selection
-     * prefers strong-evidence overlap over an exact accounted
-     * amount; otherwise the most recently accounted entry is the
-     * suspect the admin adjudicates (delta/merge vs distinct).
+     * prefers the penalized evidence score (overlap rewarded,
+     * distinguishing/cross-pair evidence penalized — see
+     * evidenceScore) over an exact accounted amount; otherwise the
+     * most recently accounted entry is the suspect the admin
+     * adjudicates (delta/merge vs distinct), so the presented
+     * delta is computed against the entry the signal least
+     * contradicts and never cuts accounted money on a contradicted
+     * suspect.
      */
     public function findPossibleDuplicateCandidate(
         string $gateway,
@@ -917,10 +1005,13 @@ class GatewayRefundLedger
             return null;
         }
         $best = null;
-        $bestScore = -1;
+        // Penalized scores can be deeply negative; a suspect must
+        // still be returned so the signal flags instead of minting
+        // a second full-amount entry.
+        $bestScore = PHP_INT_MIN;
         foreach ($candidates as $candidate) {
             $score = $signalEvidence !== null
-                ? $this->evidenceOverlapScore(
+                ? $this->evidenceScore(
                     $signalEvidence, $this->retainedEvidence($candidate),
                 ) : 0;
             if ($amountKobo !== null
@@ -1084,9 +1175,24 @@ class GatewayRefundLedger
             // distinguishing channel still matches an adjusted
             // entry (evidence appearing/disappearing, reformatted
             // instants, first-seen retained values).
+            // Pair-aware: a note+instant signal whose values each
+            // appear in the union but were never seen together
+            // (alpha@T1 + beta@T2 retained, alpha@T2 signalled) is
+            // a cross-pair distinct-money suspect — it flags as a
+            // possible duplicate, never silently merges, whether
+            // the candidate is adjusted or still unmatched. A
+            // stable-ref overlap still proves identity (the ref is
+            // the entry, note/stamp variance notwithstanding).
+            $pairSeen = $this->evidencePairSeenTogether($signalEvidence, $retained);
+            $crossPair = $pairSeen === false
+                && in_array('note_texts', $overlap, true)
+                && in_array('created_instants', $overlap, true)
+                && !in_array('stable_refs', $overlap, true);
             $identityProven = in_array('stable_refs', $overlap, true)
-                || ($overlap !== [] && !$distinguishes && $isAdjusted);
-            if (!$identityProven && ($distinguishes || $noteIdDistinguishes)) {
+                || ($overlap !== [] && !$distinguishes && $isAdjusted
+                    && $pairSeen !== false);
+            if ($crossPair
+                || (!$identityProven && ($distinguishes || $noteIdDistinguishes))) {
                 continue;
             }
             $score = $this->noIdTransitionScore(
