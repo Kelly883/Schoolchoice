@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { getSchoolSettings, pageMetadata } from '@/lib/public-site';
 
 export const metadata = pageMetadata({
@@ -110,6 +111,12 @@ export default async function PrivacyPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Privacy Policy', path: '/privacy' },
+          ]}
+        />
         <PageHeader
           title="Privacy Policy"
           subtitle={`How ${name} collects, uses and protects personal information.`}

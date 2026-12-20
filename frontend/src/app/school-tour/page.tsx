@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { TourBookingForm } from '@/features/public-site/components/TourBookingForm';
 import { getSchoolSettings, pageMetadata } from '@/lib/public-site';
 
@@ -17,6 +18,12 @@ export default async function SchoolTourPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Book a School Tour', path: '/school-tour' },
+          ]}
+        />
         <PageHeader
           title="Book a School Tour"
           subtitle={`See ${settings.schoolName} in person — tour the campus, look in on classes and ask our team anything.`}

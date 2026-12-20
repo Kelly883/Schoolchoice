@@ -1,5 +1,6 @@
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { pageMetadata } from '@/lib/public-site';
 
 export const metadata = pageMetadata({
@@ -32,6 +33,13 @@ export default function SecondaryPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Academics', path: '/academics' },
+            { name: 'Secondary School', path: '/academics/secondary' },
+          ]}
+        />
         <PageHeader
           title="Secondary School"
           subtitle="Preparing students for higher education and future careers."

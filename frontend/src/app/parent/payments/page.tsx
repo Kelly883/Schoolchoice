@@ -328,6 +328,7 @@ export default function ParentPaymentsPage() {
                       <th>Reason</th>
                       <th>Requested</th>
                       <th>Status</th>
+                      <th><span className="sr-only">Print</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -432,6 +433,14 @@ export default function ParentPaymentsPage() {
                           ) : (
                             <Badge variant="success">Valid</Badge>
                           )}
+                        </td>
+                        <td>
+                          <Link
+                            href={`/parent/receipts/${receipt.id}`}
+                            className="text-sm font-medium text-primary-600 hover:underline"
+                          >
+                            Print
+                          </Link>
                         </td>
                       </tr>
                     ))}

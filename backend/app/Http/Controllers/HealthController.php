@@ -123,6 +123,17 @@ class HealthController extends Controller
             && $limiter === 'ok'
             && $storage === 'ok';
 
+        // Operational depth (payload only): queue depth / failed
+        // jobs / scheduler heartbeat / disk headroom NEVER flip the
+        // HTTP status by themselves — a deep queue is a worker
+        // scaling signal, not a reason for the load balancer to stop
+        // routing to a node that is otherwise serving. Thresholds:
+        // queue degraded > 1000 pending, failed_jobs degraded > 0 in
+        // the last 24h (reported as total + recent), scheduler stale
+        // when the heartbeat is older than 3 minutes, disk degraded
+        // below 10% free, critical below 5% free.
+        $operations = $this->operations();
+
         return response()->json([
             'success' => $healthy,
             'status' => $healthy ? 'ok' : 'degraded',
@@ -133,9 +144,109 @@ class HealthController extends Controller
                 'limiter' => $limiter,
                 'storage' => $storage,
             ],
+            // Monitoring configuration as booleans only — never the
+            // webhook URL or secret. Does not affect health status:
+            // monitoring off is a valid operator choice.
+            'operations' => $operations,
+            'monitoring' => [
+                'enabled' => (bool) config('monitoring.enabled'),
+                'webhook_configured' => is_string(config('monitoring.webhook_url'))
+                    && trim((string) config('monitoring.webhook_url')) !== '',
+                'client_errors_enabled' => (bool) config('monitoring.client_errors'),
+            ],
             'version' => (string) config('app.version', 'dev'),
             'timestamp' => now()->toIso8601String(),
         ], $healthy ? 200 : 503);
+    }
+
+    /**
+     * Queue depth, failed jobs, scheduler heartbeat and disk free %.
+     * Every probe is failure-isolated: an unavailable table/store
+     * reports null/'unknown' instead of throwing.
+     */
+    private function operations(): array
+    {
+        $queueConnection = (string) config('queue.default');
+        $queueDepth = null;
+        $queueStatus = 'unknown';
+        try {
+            $queueDepth = match (config("queue.connections.{$queueConnection}.driver")) {
+                'database' => (int) DB::table(config("queue.connections.{$queueConnection}.table", 'jobs'))->count(),
+                'redis' => (int) Redis::connection(config("queue.connections.{$queueConnection}.connection", 'default'))
+                    ->llen('queues:' . config("queue.connections.{$queueConnection}.queue", 'default')),
+                'sync' => 0,
+                default => null,
+            };
+            $queueStatus = $queueDepth === null ? 'unknown'
+                : ($queueDepth > 1000 ? 'degraded' : 'ok');
+        } catch (\Throwable) {
+            $queueDepth = null;
+            $queueStatus = 'unknown';
+        }
+
+        $failedJobs = null;
+        $failedJobs24h = null;
+        try {
+            $failedTable = config('queue.failed.table', 'failed_jobs');
+            $failedJobs = (int) DB::table($failedTable)->count();
+            $failedJobs24h = (int) DB::table($failedTable)
+                ->where('failed_at', '>=', now()->subDay())
+                ->count();
+        } catch (\Throwable) {
+        }
+
+        $heartbeatAt = null;
+        $heartbeatAge = null;
+        $schedulerStatus = 'unknown';
+        try {
+            $raw = Cache::get('scheduler:heartbeat');
+            if (is_string($raw) && $raw !== '') {
+                $heartbeatAt = \Illuminate\Support\Carbon::parse($raw);
+                $heartbeatAge = max(0, now()->timestamp - $heartbeatAt->timestamp);
+                $schedulerStatus = $heartbeatAge <= 180 ? 'ok' : 'stale';
+            }
+        } catch (\Throwable) {
+        }
+
+        $diskFreePercent = null;
+        $diskStatus = 'unknown';
+        try {
+            $total = @disk_total_space(storage_path());
+            $free = @disk_free_space(storage_path());
+            if ($total && $free !== false && $total > 0) {
+                $diskFreePercent = round(($free / $total) * 100, 1);
+                $diskStatus = $diskFreePercent < 5 ? 'critical'
+                    : ($diskFreePercent < 10 ? 'degraded' : 'ok');
+            }
+        } catch (\Throwable) {
+        }
+
+        return [
+            'queue' => [
+                'connection' => $queueConnection,
+                'depth' => $queueDepth,
+                'status' => $queueStatus,
+                'degraded_threshold' => 1000,
+            ],
+            'failed_jobs' => [
+                'total' => $failedJobs,
+                'last_24h' => $failedJobs24h,
+                'status' => $failedJobs24h === null ? 'unknown'
+                    : ($failedJobs24h > 0 ? 'degraded' : 'ok'),
+            ],
+            'scheduler' => [
+                'heartbeat_at' => $heartbeatAt?->toIso8601String(),
+                'heartbeat_age_seconds' => $heartbeatAge,
+                'status' => $schedulerStatus,
+                'stale_after_seconds' => 180,
+            ],
+            'disk' => [
+                'free_percent' => $diskFreePercent,
+                'status' => $diskStatus,
+                'degraded_below_percent' => 10,
+                'critical_below_percent' => 5,
+            ],
+        ];
     }
 
     /**

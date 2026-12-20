@@ -5,7 +5,8 @@ use App\Features\Testimonials\Controllers\AdminTestimonialController;
 use App\Features\Testimonials\Controllers\TestimonialController;
 
 // Public homepage testimonials (published only).
-Route::get('testimonials', [TestimonialController::class, 'index']);
+Route::get('testimonials', [TestimonialController::class, 'index'])
+    ->middleware('public-cache');
 
 // Admin CRUD.
 Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])->group(function () {

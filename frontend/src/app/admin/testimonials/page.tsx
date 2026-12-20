@@ -13,7 +13,10 @@ import {
   CardTitle,
   EmptyState,
   Input,
+  Pager,
+  SearchBar,
   Spinner,
+  useToast,
   Textarea,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
@@ -40,25 +43,36 @@ const emptyForm: FormState = {
 
 export default function AdminTestimonialsPage() {
   const [items, setItems] = useState<Testimonial[] | null>(null);
+  const { toast } = useToast();
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState<number | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
   const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editing, setEditing] = useState<Testimonial | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setItems(await testimonialsService.list());
+      const result = await testimonialsService.listPage({
+        search: search || undefined,
+        page,
+        per_page: 20,
+      });
+      setItems(result.items);
+      setLastPage(result.lastPage);
+      setTotal(result.total);
       setLoadError('');
     } catch (err) {
       setItems(null);
       setLoadError(parseApiError(err, 'Could not load testimonials.').message);
     }
-  }, []);
+  }, [search, page]);
 
   useEffect(() => {
     const run = async () => {
@@ -78,7 +92,6 @@ export default function AdminTestimonialsPage() {
     });
     setFormError('');
     setFieldErrors({});
-    setNotice('');
   }
 
   function resetForm() {
@@ -93,7 +106,6 @@ export default function AdminTestimonialsPage() {
     setSaving(true);
     setFormError('');
     setFieldErrors({});
-    setNotice('');
     const input = {
       author_name: form.author_name.trim(),
       author_role: form.author_role.trim() || null,
@@ -104,10 +116,10 @@ export default function AdminTestimonialsPage() {
     try {
       if (editing) {
         await testimonialsService.update(editing.id, input);
-        setNotice('Testimonial updated.');
+        toast({ title: 'Testimonial updated.', variant: 'success' });
       } else {
         await testimonialsService.create(input);
-        setNotice('Testimonial added.');
+        toast({ title: 'Testimonial added.', variant: 'success' });
       }
       resetForm();
       await load();
@@ -126,7 +138,7 @@ export default function AdminTestimonialsPage() {
       await testimonialsService.remove(id);
       setConfirmDeleteId(null);
       if (editing?.id === id) resetForm();
-      setNotice('Testimonial deleted.');
+      toast({ title: 'Testimonial deleted.', variant: 'success' });
       await load();
     } catch (err) {
       setLoadError(parseApiError(err, 'Could not delete the testimonial.').message);
@@ -142,7 +154,6 @@ export default function AdminTestimonialsPage() {
           title="Testimonials"
           subtitle="Published testimonials appear on the public homepage, in sort order. The section stays hidden until at least one is published."
         />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {loadError && (
           <Alert variant="error">
             {loadError}{' '}
@@ -151,6 +162,15 @@ export default function AdminTestimonialsPage() {
             </button>
           </Alert>
         )}
+
+        <SearchBar
+          value={search}
+          onSearch={(term) => {
+            setSearch(term);
+            setPage(1);
+          }}
+          placeholder="Search testimonials"
+        />
 
         <Card>
           <CardHeader>
@@ -291,6 +311,15 @@ export default function AdminTestimonialsPage() {
                 ))}
               </ul>
             )}
+            <div className="mt-4">
+              <Pager
+                page={page}
+                lastPage={lastPage}
+                total={total}
+                onPageChange={setPage}
+                itemLabel="testimonials"
+              />
+            </div>
           </CardContent>
         </Card>
       </div>

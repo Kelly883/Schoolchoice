@@ -1,7 +1,14 @@
 # School Digital Platform — Phase 1: Project Analysis
 
+> **SUPERSEDED (2026-12-19):** historical Phase-1 baseline only. The system
+> described below (Laravel 11, 54 routes, broken backend HTTP, 23 tests) no
+> longer exists: current state is Laravel 12.77, 91+ frontend pages,
+> 27 backend features, 450+ backend tests, PRD feature-complete locally with
+> refunds gated OFF. See `FINAL_IMPLEMENTATION_REPORT.md` for current state
+> and `DEPLOYMENT.md` for operations. Do not use figures below as current.
+
 **Date**: 2026-09-20
-**Status**: ACTIVE BASELINE — verified against the live codebase (all claims below are evidence-based)
+**Status**: HISTORICAL BASELINE (superseded, see banner above) — verified against the live codebase (all claims below are evidence-based)
 **Method**: Direct inspection + executed tests/lint/build/runtime probes
 
 ---

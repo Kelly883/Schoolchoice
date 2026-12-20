@@ -12,7 +12,9 @@ Route::prefix('parent')->middleware(['bearer', 'role:parent'])->group(function (
     Route::get('children/{id}', [ParentController::class, 'child'])->whereNumber('id');
     Route::get('invoices', [InvoiceController::class, 'parentIndex']);
     Route::get('payments', [PaymentController::class, 'parentIndex']);
+    Route::get('children/{id}/report-card', [ParentController::class, 'reportCard'])->whereNumber('id');
     Route::get('receipts', [ReceiptController::class, 'parentIndex']);
+    Route::get('receipts/{id}', [ReceiptController::class, 'parentShow'])->whereNumber('id');
 });
 
 // Admin parent directory. Account disable/enable uses the existing

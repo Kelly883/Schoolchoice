@@ -72,6 +72,9 @@ class DocumentController extends Controller
             'access_level' => $linked ? 'private' : ($validated['access_level'] ?? 'private'),
         ]);
 
+        app(\App\Features\Notifications\Services\NotificationService::class)
+            ->documentUploaded($document);
+
         return response()->json([
             'success' => true,
             'message' => 'Document uploaded.',

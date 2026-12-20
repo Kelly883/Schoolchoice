@@ -57,6 +57,12 @@ export function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {searchParams.get('reason') === 'session-expired' && !error && (
+        <Alert variant="warning" title="Your session expired">
+          You were signed out automatically for your security. Sign in again
+          to continue where you left off.
+        </Alert>
+      )}
       {error && <Alert variant="error">{error}</Alert>}
       {needsVerification && <ResendVerification email={email} />}
       <Input

@@ -13,6 +13,7 @@ import {
   Input,
   Modal,
   Select,
+  useToast,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
 import {
@@ -26,6 +27,7 @@ import { AccountStatusAction } from '@/features/admin/AccountStatusAction';
 const PAGE_SIZE = 20;
 
 export default function AdminParentsPage() {
+  const { toast } = useToast();
   const [parents, setParents] = useState<ParentProfile[] | null>(null);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -34,7 +36,7 @@ export default function AdminParentsPage() {
   const [page, setPage] = useState(1);
   const [lastPage, setLastPage] = useState<number | null>(null);
   const [total, setTotal] = useState<number | null>(null);
-  const [notice, setNotice] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState('');
 
   const [detail, setDetail] = useState<ParentDetail | null>(null);
@@ -103,6 +105,7 @@ export default function AdminParentsPage() {
     if (!detail) return;
     setSaving(true);
     setFormError('');
+    setFieldErrors({});
     try {
       const updated = await peopleService.updateParent(detail.id, {
         name: editForm.name.trim(),
@@ -111,10 +114,12 @@ export default function AdminParentsPage() {
         occupation: editForm.occupation.trim() || null,
       });
       setDetail(updated);
-      setNotice('Parent contact details updated.');
+      toast({ title: 'Parent contact details updated.', variant: 'success' });
       await load();
     } catch (err) {
-      setFormError(parseApiError(err, 'Could not save.').message);
+      const parsed = parseApiError(err, 'Could not save.');
+      setFormError(parsed.message);
+      setFieldErrors(parsed.fieldErrors);
     } finally {
       setSaving(false);
     }
@@ -127,7 +132,6 @@ export default function AdminParentsPage() {
           title="Parents"
           subtitle="Parent directory, linked students and account status."
         />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {actionError && <Alert variant="error">{actionError}</Alert>}
 
         <Card>
@@ -313,6 +317,7 @@ export default function AdminParentsPage() {
                 <Input
                   label="Full name"
                   name="parent_name"
+                  error={fieldErrors.name}
                   required
                   value={editForm.name}
                   onChange={(e) =>
@@ -322,6 +327,7 @@ export default function AdminParentsPage() {
                 <Input
                   label="Phone"
                   name="parent_phone"
+                  error={fieldErrors.phone}
                   value={editForm.phone}
                   onChange={(e) =>
                     setEditForm({ ...editForm, phone: e.target.value })
@@ -330,6 +336,7 @@ export default function AdminParentsPage() {
                 <Input
                   label="Address"
                   name="parent_address"
+                  error={fieldErrors.address}
                   value={editForm.address}
                   onChange={(e) =>
                     setEditForm({ ...editForm, address: e.target.value })
@@ -338,6 +345,7 @@ export default function AdminParentsPage() {
                 <Input
                   label="Occupation"
                   name="parent_occupation"
+                  error={fieldErrors.occupation}
                   value={editForm.occupation}
                   onChange={(e) =>
                     setEditForm({ ...editForm, occupation: e.target.value })
@@ -358,7 +366,7 @@ export default function AdminParentsPage() {
                 knownStatus={detail.user_status}
                 accountLabel="this parent's account"
                 onNotice={(message) => {
-                  setNotice(message);
+                  toast({ title: message, variant: 'success' });
                   setDetail({
                     ...detail,
                     user_status: message.startsWith('Account disabled')

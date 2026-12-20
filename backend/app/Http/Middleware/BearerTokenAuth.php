@@ -29,9 +29,11 @@ class BearerTokenAuth
         }
 
         $tokenHash = hash('sha256', $token);
-        $session = Session::where('token_hash', $tokenHash)
-            ->where('expires_at', '>', now())
-            ->first();
+        // No expires_at filter in the query: the deadline checks
+        // below (absoluteExpiresAt honours a shortened expires_at)
+        // must be what rejects an expired session, so clients get
+        // SESSION_EXPIRED rather than a generic invalid-token 401.
+        $session = Session::where('token_hash', $tokenHash)->first();
 
         if (!$session) {
             return response()->json([
@@ -41,28 +43,27 @@ class BearerTokenAuth
             ], 401);
         }
 
-        // Check idle timeout
-        $idleTimeout = config('session.idle_timeout_minutes', 30);
-        $lastActivity = Carbon::parse($session->last_activity_at);
-
-        if ($lastActivity->diffInMinutes(now()) > $idleTimeout) {
-            $session->delete();
-            return response()->json([
-                'success' => false,
-                'message' => 'Session expired due to inactivity.',
-                'code' => 'SESSION_EXPIRED',
-            ], 401);
-        }
-
-        // Check absolute timeout
-        $absoluteTimeout = config('session.absolute_timeout_minutes', 480);
-        $createdAt = Carbon::parse($session->created_at);
-
-        if ($createdAt->diffInMinutes(now()) > $absoluteTimeout) {
+        // Absolute cap first: created_at + absolute timeout (clamped
+        // expires_at). Exact deadline comparison — the previous
+        // diffInMinutes() truncation let sessions live up to ~59s
+        // past both deadlines.
+        if (now()->gte($session->absoluteExpiresAt())) {
             $session->delete();
             return response()->json([
                 'success' => false,
                 'message' => 'Session expired.',
+                'code' => 'SESSION_EXPIRED',
+            ], 401);
+        }
+
+        // Idle deadline: last_activity_at + idle timeout.
+        $lastActivity = Carbon::parse($session->last_activity_at ?? $session->created_at);
+
+        if (now()->gte($session->idleExpiresAt())) {
+            $session->delete();
+            return response()->json([
+                'success' => false,
+                'message' => 'Session expired due to inactivity.',
                 'code' => 'SESSION_EXPIRED',
             ], 401);
         }
@@ -98,6 +99,8 @@ class BearerTokenAuth
         $request->setUserResolver(function () use ($user) {
             return $user;
         });
+        // For session metadata (auth/me) without a second lookup.
+        $request->attributes->set('auth_session', $session);
 
         return $next($request);
     }

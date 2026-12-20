@@ -1,4 +1,9 @@
 import { api, assertUploadSize } from './client';
+import {
+  cleanListParams,
+  toPaginatedList,
+  type PaginatedList,
+} from './pagination';
 
 /**
  * Assignments API (base /api/v1, envelope {success, data}).
@@ -412,11 +417,30 @@ export const assignmentsService = {
     class_id?: number;
     subject_id?: number;
     status?: string;
+    search?: string;
+    page?: number;
+    per_page?: number;
   }): Promise<Assignment[]> {
-    const response = await api.get('/admin/assignments', { params });
-    return asAssignmentList(
-      unwrap(response.data as Envelope, 'Could not load assignments.')
-    );
+    return (await assignmentsService.adminListPage(params)).items;
+  },
+
+  async adminListPage(params?: {
+    class_id?: number;
+    subject_id?: number;
+    status?: string;
+    search?: string;
+    page?: number;
+    per_page?: number;
+  }): Promise<PaginatedList<Assignment>> {
+    const response = await api.get('/admin/assignments', {
+      params: cleanListParams(params),
+    });
+    const data = unwrap(response.data as Envelope, 'Could not load assignments.');
+    const page = toPaginatedList<Assignment>(data);
+    // Wrapped {assignments: [...]} shape has no paginator meta.
+    return page.items.length > 0 || Array.isArray(data)
+      ? page
+      : { ...page, items: asAssignmentList(data) };
   },
 };
 

@@ -41,4 +41,15 @@ return [
     ],
 
     'password_timeout' => 10800,
+
+    /*
+    | Break-glass admin recovery (`php artisan admin:recover {email}`).
+    | The new super-admin password is read ONLY from this env var —
+    | never from a CLI argument (shell history / process list). Set
+    | it, run the command, then REMOVE it from the environment.
+    | Read through config so it works with config:cache (the env var
+    | must be set before `php artisan config:cache`, or the cache
+    | cleared for the recovery run).
+    */
+    'recovery_password' => env('ADMIN_RECOVERY_PASSWORD'),
 ];

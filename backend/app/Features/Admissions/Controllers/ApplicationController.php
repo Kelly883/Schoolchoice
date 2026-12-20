@@ -123,7 +123,7 @@ class ApplicationController extends Controller
             'applicant_email' => 'required|email',
             'applicant_phone' => 'required|string|max:20',
             'child_name' => 'required|string|max:255',
-            'child_dob' => 'required|date',
+            'child_dob' => $this->childDobRules(),
             'child_gender' => 'required|in:male,female',
             'desired_class_id' => 'nullable|integer|exists:classes,id',
             // Grade chosen by name when no class row is referenced;
@@ -136,15 +136,37 @@ class ApplicationController extends Controller
         ]);
 
         $trackingToken = $this->admissions->newTrackingToken();
+        $validated['applicant_email'] = strtolower(trim($validated['applicant_email']));
+        $validated['child_name'] = trim($validated['child_name']);
 
         $application = DB::transaction(function () use ($validated, $trackingToken) {
+            // Duplicate guard: one active application per applicant
+            // email + child name + date of birth. A prior rejected
+            // (or withdrawn) application does not block re-applying.
+            $duplicate = Application::whereRaw('LOWER(applicant_email) = ?', [$validated['applicant_email']])
+                ->whereRaw('LOWER(TRIM(child_name)) = ?', [strtolower($validated['child_name'])])
+                ->whereDate('child_dob', $validated['child_dob'])
+                ->whereNotIn('status', ['rejected', 'withdrawn'])
+                ->lockForUpdate()
+                ->first();
+            if ($duplicate) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'child_name' => [
+                        'An application for this child already exists (application '
+                        . $duplicate->application_number . ', status: '
+                        . str_replace('_', ' ', $duplicate->status) . '). '
+                        . 'Please track that application instead of submitting a new one, '
+                        . 'or contact the school office if you need help.',
+                    ],
+                ]);
+            }
+
             do {
                 $applicationNumber = 'APP-' . strtoupper(Str::random(8));
             } while (Application::where('application_number', $applicationNumber)->exists());
 
             $application = Application::create([
                 ...$validated,
-                'applicant_email' => strtolower(trim($validated['applicant_email'])),
                 'application_number' => $applicationNumber,
                 'tracking_token_hash' => $this->admissions->hashTrackingToken($trackingToken),
                 'status' => 'pending',
@@ -155,6 +177,11 @@ class ApplicationController extends Controller
 
             return $application;
         });
+
+        // Confirmation email to the applicant (tracking-token link
+        // only in that email) + staff in-app heads-up. Failure-safe:
+        // the application is already stored.
+        app(NotificationService::class)->applicationSubmitted($application, $trackingToken);
 
         $data = $this->admissions->present($application->fresh());
         $data['tracking_token'] = $trackingToken;
@@ -178,7 +205,7 @@ class ApplicationController extends Controller
             'applicant_email' => 'sometimes|email',
             'applicant_phone' => 'sometimes|string|max:20',
             'child_name' => 'sometimes|string|max:255',
-            'child_dob' => 'sometimes|date',
+            'child_dob' => $this->childDobRules(sometimes: true),
             'child_gender' => 'sometimes|in:male,female',
             'desired_class_id' => 'nullable|integer|exists:classes,id',
             'desired_class_name' => 'nullable|string|in:' . implode(',', AdmissionsService::GRADE_OPTIONS),
@@ -278,6 +305,8 @@ class ApplicationController extends Controller
             'verification_status' => 'pending',
         ]);
 
+        app(NotificationService::class)->applicantDocumentUploaded($application, $document);
+
         $this->admissions->audit('admissions.applicant_document_uploaded', $application, null, [
             'document_id' => $document->id,
             'document_type' => $document->document_type,
@@ -376,11 +405,13 @@ class ApplicationController extends Controller
         }
 
         $old = $application->status;
+        $isDecision = in_array($validated['status'], ['approved', 'rejected', 'waitlisted'], true);
         $application->update([
             'status' => $validated['status'],
-            'decision' => in_array($validated['status'], ['approved', 'rejected', 'waitlisted'], true)
-                ? $validated['status']
-                : $application->decision,
+            'decision' => $isDecision ? $validated['status'] : $application->decision,
+            // Stamp the decision date the admission letter is dated
+            // with; re-deciding re-stamps it.
+            'decided_at' => $isDecision ? now() : $application->decided_at,
             'decision_notes' => $validated['decision_notes'] ?? $application->decision_notes,
             'reviewed_by' => $request->user()->id,
             'reviewed_at' => now(),
@@ -734,6 +765,21 @@ class ApplicationController extends Controller
             $validated['applicant_email'] ?? null,
             $validated['tracking_token'] ?? null,
         );
+    }
+
+    /**
+     * child_dob sanity: a real past date, age 2..25 at submission
+     * (nursery through late secondary / mature applicants).
+     */
+    private function childDobRules(bool $sometimes = false): array
+    {
+        return [
+            $sometimes ? 'sometimes' : 'required',
+            'date',
+            'before:today',
+            'before_or_equal:' . now()->subYears(2)->toDateString(),
+            'after:' . now()->subYears(26)->toDateString(),
+        ];
     }
 
     private function notFound(): JsonResponse

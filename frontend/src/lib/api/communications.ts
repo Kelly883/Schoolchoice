@@ -1,4 +1,12 @@
 import { api, assertUploadSize } from './client';
+import {
+  cleanListParams,
+  toPaginatedList,
+  type ListParams,
+  type PaginatedList,
+} from './pagination';
+
+export type { ListParams, PaginatedList };
 
 /**
  * Communications API (announcements, messages, events/news/gallery
@@ -199,10 +207,25 @@ function unwrap<T>(body: Envelope, fallback: string): T {
   return body?.data as T;
 }
 
-async function getList<T>(url: string, fallback: string): Promise<T[]> {
-  const response = await api.get(url);
+async function getList<T>(
+  url: string,
+  fallback: string,
+  params?: ListParams
+): Promise<T[]> {
+  const response = await api.get(url, { params: cleanListParams(params) });
   const data = unwrap<unknown>(response.data as Envelope, fallback);
-  return Array.isArray(data) ? (data as T[]) : [];
+  return toPaginatedList<T>(data).items;
+}
+
+/** Paginated variant: search/page/per_page (older backends ignore them
+ *  and return a plain array, normalised to a single page). */
+async function getPage<T>(
+  url: string,
+  fallback: string,
+  params?: ListParams
+): Promise<PaginatedList<T>> {
+  const response = await api.get(url, { params: cleanListParams(params) });
+  return toPaginatedList<T>(unwrap<unknown>(response.data as Envelope, fallback));
 }
 
 async function getItem<T>(
@@ -246,8 +269,11 @@ function toFormData(
 export const communicationsService = {
   // ----- Announcements ---------------------------------------------------
 
-  getAdminAnnouncements: () =>
-    getList<Announcement>('/admin/announcements', 'Could not load announcements.'),
+  getAdminAnnouncements: (params?: ListParams) =>
+    getList<Announcement>('/admin/announcements', 'Could not load announcements.', params),
+
+  getAdminAnnouncementsPage: (params?: ListParams) =>
+    getPage<Announcement>('/admin/announcements', 'Could not load announcements.', params),
 
   getAnnouncementClasses: () =>
     getList<ClassOption>('/admin/announcement-classes', 'Could not load classes.'),
@@ -272,10 +298,19 @@ export const communicationsService = {
 
   // ----- Messages ----------------------------------------------------------
 
-  getThreads(scope: 'admin' | 'parent') {
+  getThreads(scope: 'admin' | 'parent', params?: ListParams) {
     return getList<MessageThreadSummary>(
       `/${scope}/messages`,
-      'Could not load conversations.'
+      'Could not load conversations.',
+      params
+    );
+  },
+
+  getThreadsPage(scope: 'admin' | 'parent', params?: ListParams) {
+    return getPage<MessageThreadSummary>(
+      `/${scope}/messages`,
+      'Could not load conversations.',
+      params
     );
   },
 
@@ -308,7 +343,11 @@ export const communicationsService = {
 
   // ----- Events ------------------------------------------------------------
 
-  getAdminEvents: () => getList<SchoolEvent>('/admin/events', 'Could not load events.'),
+  getAdminEvents: (params?: ListParams) =>
+    getList<SchoolEvent>('/admin/events', 'Could not load events.', params),
+
+  getAdminEventsPage: (params?: ListParams) =>
+    getPage<SchoolEvent>('/admin/events', 'Could not load events.', params),
 
   async createEvent(input: EventInput): Promise<SchoolEvent> {
     const { image, remove_image, ...fields } = input;
@@ -344,7 +383,11 @@ export const communicationsService = {
 
   // ----- News --------------------------------------------------------------
 
-  getAdminNews: () => getList<NewsArticle>('/admin/news', 'Could not load news.'),
+  getAdminNews: (params?: ListParams) =>
+    getList<NewsArticle>('/admin/news', 'Could not load news.', params),
+
+  getAdminNewsPage: (params?: ListParams) =>
+    getPage<NewsArticle>('/admin/news', 'Could not load news.', params),
 
   async createNews(input: NewsInput): Promise<NewsArticle> {
     const { image, remove_image, ...fields } = input;
@@ -366,8 +409,11 @@ export const communicationsService = {
 
   // ----- Gallery -------------------------------------------------------------
 
-  getAdminGallery: () =>
-    getList<GalleryItem>('/admin/gallery', 'Could not load the gallery.'),
+  getAdminGallery: (params?: ListParams) =>
+    getList<GalleryItem>('/admin/gallery', 'Could not load the gallery.', params),
+
+  getAdminGalleryPage: (params?: ListParams) =>
+    getPage<GalleryItem>('/admin/gallery', 'Could not load the gallery.', params),
 
   async createGalleryItem(input: GalleryInput): Promise<GalleryItem> {
     const { image, ...fields } = input;

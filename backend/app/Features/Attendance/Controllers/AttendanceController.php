@@ -177,6 +177,15 @@ class AttendanceController extends Controller
             return $rows;
         });
 
+        // Absent students' parents are notified (deduped per day in
+        // the notification service, so re-marking never spams).
+        foreach ($saved as $attendance) {
+            if ($attendance->status === 'absent') {
+                app(\App\Features\Notifications\Services\NotificationService::class)
+                    ->attendanceAbsent($attendance);
+            }
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Attendance saved for ' . count($saved) . ' student(s).',

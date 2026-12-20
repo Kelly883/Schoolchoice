@@ -9,14 +9,30 @@ import { dashboardService, type AdminDashboard } from '@/lib/api/dashboard';
 import { parseApiError } from '@/lib/api/errors';
 import { formatDate, formatMoney } from '@/lib/utils/money';
 
-function MetricCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function MetricCard({
+  label,
+  value,
+  hint,
+  href,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  href?: string;
+}) {
+  const body = (
+    <CardContent className="pt-6">
+      <div className="text-sm text-neutral-500">{label}</div>
+      <div className="text-2xl font-bold text-neutral-900">{value}</div>
+      {hint && <div className="text-xs text-neutral-500 mt-1">{hint}</div>}
+    </CardContent>
+  );
+  if (!href) return <Card>{body}</Card>;
   return (
-    <Card>
-      <CardContent className="pt-6">
-        <div className="text-sm text-neutral-500">{label}</div>
-        <div className="text-2xl font-bold text-neutral-900">{value}</div>
-        {hint && <div className="text-xs text-neutral-500 mt-1">{hint}</div>}
-      </CardContent>
+    <Card className="transition-shadow hover:shadow-md">
+      <Link href={href} aria-label={`${label}: ${value}`} className="block">
+        {body}
+      </Link>
     </Card>
   );
 }
@@ -77,6 +93,64 @@ export default function AdminDashboardPage() {
               />
               <MetricCard label="Teachers" value={String(data.total_teachers)} />
               <MetricCard label="Pending Applications" value={String(data.pending_applications)} />
+              {typeof data.new_enquiries === 'number' && (
+                <MetricCard
+                  label="New Enquiries"
+                  value={String(data.new_enquiries)}
+                  hint="Contact-form messages awaiting attention"
+                  href="/admin/enquiries"
+                />
+              )}
+              {typeof data.pending_tours === 'number' && (
+                <MetricCard
+                  label="Pending School Tours"
+                  value={String(data.pending_tours)}
+                  hint="Tour requests awaiting confirmation"
+                  href="/admin/tours"
+                />
+              )}
+              {typeof data.unread_messages === 'number' && (
+                <MetricCard
+                  label="Unread Messages"
+                  value={String(data.unread_messages)}
+                  href="/admin/messages"
+                />
+              )}
+              {typeof data.upcoming_events_count === 'number' && (
+                <MetricCard
+                  label="Upcoming Events"
+                  value={String(data.upcoming_events_count)}
+                  href="/admin/events"
+                />
+              )}
+              {typeof data.applications_in_queue === 'number' && (
+                <MetricCard
+                  label="Applications in Queue"
+                  value={String(data.applications_in_queue)}
+                  href="/admin/admissions"
+                />
+              )}
+              {typeof data.active_teachers === 'number' && (
+                <MetricCard
+                  label="Active Teachers"
+                  value={String(data.active_teachers)}
+                  href="/admin/teachers"
+                />
+              )}
+              {data.outstanding_school_fees != null && (
+                <MetricCard
+                  label="Outstanding School Fees"
+                  value={formatMoney(data.outstanding_school_fees)}
+                  href="/admin/fees"
+                />
+              )}
+              {data.outstanding_application_fees != null && (
+                <MetricCard
+                  label="Outstanding Application Fees"
+                  value={formatMoney(data.outstanding_application_fees)}
+                  href="/admin/admissions"
+                />
+              )}
               <MetricCard label="Fees Collected" value={formatMoney(data.fees_collected)} />
               <MetricCard label="Outstanding Fees" value={formatMoney(data.outstanding_fees)} />
               <MetricCard

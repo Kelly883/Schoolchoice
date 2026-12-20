@@ -4,6 +4,7 @@ namespace App\Features\Auth\Controllers;
 
 use App\Features\Auth\Services\AuthService;
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -56,7 +57,8 @@ class OfficerController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $query->get()->map(fn (User $u) => $this->present($u))->values(),
+            // Legacy default: full array. ?per_page/?page: paginator.
+            'data' => ListQuery::run($query, $request, 1000, fn (User $u) => $this->present($u)),
         ]);
     }
 

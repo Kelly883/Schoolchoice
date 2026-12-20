@@ -17,6 +17,7 @@ Route::prefix('student')->middleware(['bearer', 'role:student'])->group(function
     Route::get('timetable', [StudentPortalController::class, 'timetable']);
     Route::get('attendance', [StudentPortalController::class, 'attendance']);
     Route::get('results', [StudentPortalController::class, 'results']);
+    Route::get('report-card', [StudentPortalController::class, 'reportCard']);
     Route::get('announcements', [StudentPortalController::class, 'announcements']);
     Route::get('documents', [StudentPortalController::class, 'documents']);
     Route::get('documents/{id}/download', [StudentPortalController::class, 'documentDownload'])

@@ -24,6 +24,7 @@ const footerLinks = {
   Resources: [
     { name: 'News', href: '/news' },
     { name: 'Events', href: '/events' },
+    { name: 'Calendar', href: '/calendar' },
     { name: 'Gallery', href: '/gallery' },
     { name: 'FAQ', href: '/faq' },
     { name: 'Contact', href: '/contact' },

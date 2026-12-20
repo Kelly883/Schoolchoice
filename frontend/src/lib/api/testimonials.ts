@@ -1,4 +1,10 @@
 import { api } from './client';
+import {
+  cleanListParams,
+  toPaginatedList,
+  type ListParams,
+  type PaginatedList,
+} from './pagination';
 
 export interface Testimonial {
   id: number;
@@ -18,9 +24,14 @@ export interface TestimonialInput {
 }
 
 export const testimonialsService = {
-  async list(): Promise<Testimonial[]> {
-    const { data } = await api.get('/admin/testimonials');
-    return Array.isArray(data.data) ? (data.data as Testimonial[]) : [];
+  async list(params?: ListParams): Promise<Testimonial[]> {
+    return (await testimonialsService.listPage(params)).items;
+  },
+  async listPage(params?: ListParams): Promise<PaginatedList<Testimonial>> {
+    const { data } = await api.get('/admin/testimonials', {
+      params: cleanListParams(params),
+    });
+    return toPaginatedList<Testimonial>(data.data);
   },
   async create(input: TestimonialInput): Promise<Testimonial> {
     const { data } = await api.post('/admin/testimonials', input);

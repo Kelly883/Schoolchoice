@@ -14,7 +14,10 @@ import {
   EmptyState,
   Select,
   Input,
+  Pager,
+  SearchBar,
   Spinner,
+  useToast,
   Textarea,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
@@ -29,6 +32,7 @@ import {
 const SCOPE = 'admin' as const;
 
 export default function AdminMessagesPage() {
+  const { toast } = useToast();
   const [threads, setThreads] = useState<MessageThreadSummary[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [openThread, setOpenThread] = useState<MessageThread | null>(null);
@@ -41,18 +45,28 @@ export default function AdminMessagesPage() {
   const [sending, setSending] = useState(false);
   const [composeError, setComposeError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState('');
   const [parents, setParents] = useState<ParentOption[]>([]);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState<number | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
 
   const loadThreads = useCallback(async () => {
     try {
-      setThreads(await communicationsService.getThreads(SCOPE));
+      const result = await communicationsService.getThreadsPage(SCOPE, {
+        search: search || undefined,
+        page,
+        per_page: 20,
+      });
+      setThreads(result.items);
+      setLastPage(result.lastPage);
+      setTotal(result.total);
       setLoadError('');
     } catch (err) {
       setThreads(null);
       setLoadError(parseApiError(err, 'Could not load conversations.').message);
     }
-  }, []);
+  }, [search, page]);
 
   useEffect(() => {
     const run = async () => {
@@ -109,7 +123,7 @@ export default function AdminMessagesPage() {
       });
       setCompose({ subject: '', body: '', recipient_id: '' });
       setShowCompose(false);
-      setNotice('Message sent.');
+      toast({ title: 'Message sent.', variant: 'success' });
       setOpenThread(thread);
       await loadThreads();
     } catch (err) {
@@ -125,7 +139,6 @@ export default function AdminMessagesPage() {
     <AdminLayout>
       <div className="space-y-6">
         <PageHeader title="Messages" subtitle="Parent conversations with the school office." />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {loadError && (
           <Alert variant="error">
             {loadError}{' '}
@@ -186,6 +199,15 @@ export default function AdminMessagesPage() {
           </Card>
         )}
 
+        <SearchBar
+          value={search}
+          onSearch={(term) => {
+            setSearch(term);
+            setPage(1);
+          }}
+          placeholder="Search conversations by parent or subject"
+        />
+
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader>
@@ -198,7 +220,7 @@ export default function AdminMessagesPage() {
                 </div>
               ) : threads !== null && threads.length === 0 ? (
                 <EmptyState
-                  title="No conversations yet"
+                  title={search ? "No conversations match your search" : "No conversations yet"}
                   description="Parents have not started any conversations yet."
                 />
               ) : (
@@ -232,6 +254,15 @@ export default function AdminMessagesPage() {
                   ))}
                 </ul>
               )}
+              <div className="mt-4">
+                <Pager
+                  page={page}
+                  lastPage={lastPage}
+                  total={total}
+                  onPageChange={setPage}
+                  itemLabel="conversations"
+                />
+              </div>
             </CardContent>
           </Card>
 

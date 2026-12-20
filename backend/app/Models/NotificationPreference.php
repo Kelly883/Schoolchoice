@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class NotificationPreference extends Model
 {
-    public const CATEGORIES = ['payments', 'admissions', 'announcements', 'messages', 'assignments'];
+    public const CATEGORIES = ['payments', 'admissions', 'announcements', 'messages', 'assignments', 'results', 'attendance', 'documents'];
 
     protected $fillable = [
         'user_id',

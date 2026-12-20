@@ -4,6 +4,7 @@ namespace App\Features\AcademicSessions\Controllers;
 
 use App\Features\Students\Services\PeoplePresenter;
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\AcademicSession;
 use App\Models\Result;
 use App\Models\SchoolClass;
@@ -21,11 +22,13 @@ use Illuminate\Support\Facades\DB;
  */
 class AcademicSessionController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $sessions = AcademicSession::with(['terms' => fn ($q) => $q->orderBy('start_date')])
-            ->orderByDesc('start_date')->get()
-            ->map(fn (AcademicSession $s) => PeoplePresenter::academicSession($s));
+        $query = AcademicSession::with(['terms' => fn ($q) => $q->orderBy('start_date')])
+            ->orderByDesc('start_date');
+        ListQuery::applySearch($query, $request, ['name']);
+        $sessions = ListQuery::run($query, $request, 1000,
+            fn (AcademicSession $s) => PeoplePresenter::academicSession($s));
 
         return response()->json(['success' => true, 'data' => $sessions]);
     }

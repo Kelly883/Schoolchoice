@@ -1,5 +1,6 @@
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { pageMetadata } from '@/lib/public-site';
 
 export const metadata = pageMetadata({
@@ -41,6 +42,13 @@ export default function PrimaryPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Academics', path: '/academics' },
+            { name: 'Primary School', path: '/academics/primary' },
+          ]}
+        />
         <PageHeader
           title="Primary School"
           subtitle="Building strong foundations in literacy, numeracy, and critical thinking."

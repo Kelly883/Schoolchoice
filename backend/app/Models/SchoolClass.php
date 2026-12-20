@@ -16,6 +16,11 @@ class SchoolClass extends Model
         'section',
         'teacher_id',
         'academic_session_id',
+        'capacity',
+    ];
+
+    protected $casts = [
+        'capacity' => 'integer',
     ];
 
     /**

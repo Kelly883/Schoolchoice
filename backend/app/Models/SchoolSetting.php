@@ -23,6 +23,8 @@ class SchoolSetting extends Model
         'assignments_enabled',
         'storage_quota_mb_per_user',
         'storage_quota_mb_school',
+        'tour_capacity_per_slot',
+        'admission_acceptance_deadline_days',
     ];
 
     protected $casts = [
@@ -33,6 +35,8 @@ class SchoolSetting extends Model
         'assignments_enabled' => 'boolean',
         'storage_quota_mb_per_user' => 'integer',
         'storage_quota_mb_school' => 'integer',
+        'tour_capacity_per_slot' => 'integer',
+        'admission_acceptance_deadline_days' => 'integer',
     ];
 
     /** wa.me link for the configured number, or null when unset. */
@@ -73,6 +77,28 @@ class SchoolSetting extends Model
         return $query === null
             ? null
             : 'https://www.google.com/maps/search/?api=1&query=' . urlencode($query);
+    }
+
+    /**
+     * Max non-cancelled tours per preferred_date + preferred_time
+     * slot: the per-school override when set, else config/school.php
+     * (TOUR_CAPACITY_PER_SLOT, default 20). <= 0 means unlimited.
+     */
+    public function tourCapacityPerSlot(): int
+    {
+        return $this->tour_capacity_per_slot !== null
+            ? (int) $this->tour_capacity_per_slot
+            : (int) config('school.tour_capacity_per_slot', 20);
+    }
+
+    /** Days from decision to the acceptance-confirmation deadline. */
+    public function acceptanceDeadlineDays(): int
+    {
+        $days = $this->admission_acceptance_deadline_days !== null
+            ? (int) $this->admission_acceptance_deadline_days
+            : (int) config('school.admission_acceptance_deadline_days', 14);
+
+        return max(1, $days);
     }
 
     /** Fee is required only when enabled AND greater than zero. */

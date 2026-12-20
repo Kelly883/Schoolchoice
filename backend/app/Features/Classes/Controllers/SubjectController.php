@@ -4,6 +4,7 @@ namespace App\Features\Classes\Controllers;
 
 use App\Features\Students\Services\PeoplePresenter;
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\Subject;
 use App\Models\Teacher;
 use Illuminate\Http\JsonResponse;
@@ -31,7 +32,8 @@ class SubjectController extends Controller
             $query->where(fn ($q) => $q->where('name', 'like', $term)->orWhere('code', 'like', $term));
         }
 
-        $subjects = $query->get()->map(fn (Subject $s) => PeoplePresenter::subject($s));
+        $subjects = ListQuery::run($query, $request, 1000,
+            fn (Subject $s) => PeoplePresenter::subject($s));
 
         return response()->json(['success' => true, 'data' => $subjects]);
     }

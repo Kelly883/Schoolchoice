@@ -14,7 +14,10 @@ import {
   EmptyState,
   Input,
   Select,
+  Pager,
+  SearchBar,
   Spinner,
+  useToast,
   Textarea,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
@@ -69,6 +72,11 @@ function statusLabel(a: Announcement): { label: string; variant: 'success' | 'wa
 
 export default function AdminAnnouncementsPage() {
   const [items, setItems] = useState<Announcement[] | null>(null);
+  const { toast } = useToast();
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState<number | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -76,24 +84,29 @@ export default function AdminAnnouncementsPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
       const [announcements, classOptions] = await Promise.all([
-        communicationsService.getAdminAnnouncements(),
+        communicationsService.getAdminAnnouncementsPage({
+          search: search || undefined,
+          page,
+          per_page: 20,
+        }),
         communicationsService.getAnnouncementClasses(),
       ]);
-      setItems(announcements);
+      setItems(announcements.items);
+      setLastPage(announcements.lastPage);
+      setTotal(announcements.total);
       setClasses(classOptions);
       setLoadError('');
     } catch (err) {
       setItems(null);
       setLoadError(parseApiError(err, 'Could not load announcements.').message);
     }
-  }, []);
+  }, [search, page]);
 
   useEffect(() => {
     const run = async () => {
@@ -116,7 +129,6 @@ export default function AdminAnnouncementsPage() {
     });
     setFormError('');
     setFieldErrors({});
-    setNotice('');
   }
 
   function resetForm() {
@@ -131,7 +143,6 @@ export default function AdminAnnouncementsPage() {
     setSaving(true);
     setFormError('');
     setFieldErrors({});
-    setNotice('');
     const input = {
       title: form.title.trim(),
       content: form.content.trim(),
@@ -145,10 +156,10 @@ export default function AdminAnnouncementsPage() {
     try {
       if (editingId !== null) {
         await communicationsService.updateAnnouncement(editingId, input);
-        setNotice('Announcement updated.');
+        toast({ title: 'Announcement updated.', variant: 'success' });
       } else {
         await communicationsService.createAnnouncement(input);
-        setNotice('Announcement created.');
+        toast({ title: 'Announcement created.', variant: 'success' });
       }
       resetForm();
       await load();
@@ -167,7 +178,7 @@ export default function AdminAnnouncementsPage() {
       await communicationsService.deleteAnnouncement(id);
       setConfirmDeleteId(null);
       if (editingId === id) resetForm();
-      setNotice('Announcement deleted.');
+      toast({ title: 'Announcement deleted.', variant: 'success' });
       await load();
     } catch (err) {
       setLoadError(parseApiError(err, 'Could not delete the announcement.').message);
@@ -184,7 +195,6 @@ export default function AdminAnnouncementsPage() {
           subtitle="Publish notices to everyone, all parents, or one class."
         />
 
-        {notice && <Alert variant="success">{notice}</Alert>}
         {loadError && (
           <Alert variant="error">
             {loadError}{' '}
@@ -193,6 +203,15 @@ export default function AdminAnnouncementsPage() {
             </button>
           </Alert>
         )}
+
+        <SearchBar
+          value={search}
+          onSearch={(term) => {
+            setSearch(term);
+            setPage(1);
+          }}
+          placeholder="Search announcements"
+        />
 
         <Card>
           <CardHeader>
@@ -370,6 +389,15 @@ export default function AdminAnnouncementsPage() {
                 })}
               </ul>
             )}
+            <div className="mt-4">
+              <Pager
+                page={page}
+                lastPage={lastPage}
+                total={total}
+                onPageChange={setPage}
+                itemLabel="announcements"
+              />
+            </div>
           </CardContent>
         </Card>
       </div>

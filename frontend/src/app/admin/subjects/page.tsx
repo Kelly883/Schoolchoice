@@ -13,6 +13,7 @@ import {
   EmptyState,
   Input,
   Select,
+  useToast,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
 import {
@@ -30,11 +31,12 @@ function classLabel(c: SchoolClass): string {
 const emptyForm = { name: '', code: '', class_id: '', teacher_id: '' };
 
 export default function AdminSubjectsPage() {
+  const { toast } = useToast();
   const [subjects, setSubjects] = useState<Subject[] | null>(null);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState('');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -70,15 +72,21 @@ export default function AdminSubjectsPage() {
     void run();
   }, [load]);
 
-  async function run(action: () => Promise<void>, successMessage: string) {
+  async function run(
+    action: () => Promise<void>,
+    successMessage: string
+  ): Promise<Record<string, string> | null> {
     setActionError('');
-    setNotice('');
     try {
       await action();
-      setNotice(successMessage);
+      toast({ title: successMessage, variant: 'success' });
       await load();
+      return null;
     } catch (err) {
-      setActionError(parseApiError(err, 'Something went wrong.').message);
+      const parsed = parseApiError(err, 'Something went wrong.');
+      if (Object.keys(parsed.fieldErrors).length > 0) return parsed.fieldErrors;
+      setActionError(parsed.message);
+      return null;
     }
   }
 
@@ -90,7 +98,8 @@ export default function AdminSubjectsPage() {
       class_id: form.class_id ? Number(form.class_id) : null,
       teacher_id: form.teacher_id ? Number(form.teacher_id) : null,
     };
-    await run(async () => {
+    setFieldErrors({});
+    const errors = await run(async () => {
       if (editingId) {
         await peopleService.updateSubject(editingId, payload);
       } else {
@@ -99,6 +108,7 @@ export default function AdminSubjectsPage() {
       setForm(emptyForm);
       setEditingId(null);
     }, editingId ? 'Subject updated.' : 'Subject created.');
+    if (errors) setFieldErrors(errors);
   }
 
   return (
@@ -108,7 +118,6 @@ export default function AdminSubjectsPage() {
           title="Subjects"
           subtitle="Subjects, their classes and teachers. A subject with results or a teacher assigned as primary subject cannot be deleted."
         />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {actionError && <Alert variant="error">{actionError}</Alert>}
 
         <Card>
@@ -120,6 +129,7 @@ export default function AdminSubjectsPage() {
               <Input
                 label="Subject name"
                 name="subject_name"
+                error={fieldErrors.name}
                 required
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -127,12 +137,14 @@ export default function AdminSubjectsPage() {
               <Input
                 label="Code"
                 name="subject_code"
+                error={fieldErrors.code}
                 value={form.code}
                 onChange={(e) => setForm({ ...form, code: e.target.value })}
               />
               <Select
                 label="Class"
                 name="subject_class"
+                error={fieldErrors.class_id}
                 value={form.class_id}
                 placeholder="All classes"
                 options={classes.map((c) => ({
@@ -144,6 +156,7 @@ export default function AdminSubjectsPage() {
               <Select
                 label="Teacher"
                 name="subject_teacher"
+                error={fieldErrors.teacher_id}
                 value={form.teacher_id}
                 placeholder="No teacher"
                 options={teachers.map((t) => ({

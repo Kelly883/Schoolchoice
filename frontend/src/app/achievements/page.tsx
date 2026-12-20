@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { EmptyState } from '@/components/ui/EmptyState';
 import {
   formatPublicDate,
@@ -47,6 +48,12 @@ export default async function AchievementsPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Achievements', path: '/achievements' },
+          ]}
+        />
         <PageHeader
           title="Achievements"
           subtitle="Celebrating the milestones, awards and successes of our students and staff."

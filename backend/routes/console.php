@@ -2,6 +2,7 @@
 
 use App\Jobs\RefreshStalePaymentsJob;
 use App\Jobs\RefreshStaleRefundsJob;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
@@ -49,3 +50,11 @@ Schedule::job(new RefreshStaleRefundsJob)
     ->everyThirtyMinutes()
     ->name('refresh-stale-refunds')
     ->withoutOverlapping();
+
+// Scheduler heartbeat for GET /api/v1/health (operations.scheduler):
+// proof the scheduler process is alive and ticking. Written to the
+// shared cache store (redis in production); health reports it stale
+// after 3 minutes. Payload-only signal — never flips health status.
+Schedule::call(function () {
+    Cache::put('scheduler:heartbeat', now()->toIso8601String(), now()->addMinutes(10));
+})->everyMinute()->name('scheduler-heartbeat')->withoutOverlapping();

@@ -5,7 +5,7 @@ use App\Features\News\Controllers\AdminNewsController;
 use App\Features\News\Controllers\NewsController;
 
 // Public reads (unchanged contract).
-Route::prefix('news')->group(function () {
+Route::prefix('news')->middleware('public-cache')->group(function () {
     Route::get('/', [NewsController::class, 'index'])->name('news.index');
     Route::get('/{slug}', [NewsController::class, 'show'])->name('news.show');
 });

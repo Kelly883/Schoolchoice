@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Alert } from '@/components/ui/Alert';
 import {
@@ -41,6 +42,13 @@ export default async function AdmissionsFeesPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Admissions', path: '/admissions' },
+            { name: 'School Fees', path: '/admissions/fees' },
+          ]}
+        />
         <PageHeader
           title="School Fees"
           subtitle="Our current fee schedule, published from the same fee structures parents are invoiced from."

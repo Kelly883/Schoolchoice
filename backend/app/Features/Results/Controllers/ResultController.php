@@ -186,6 +186,8 @@ class ResultController extends Controller
                 'published_at' => now(),
                 'published_by' => $request->user()->id,
             ]);
+            app(\App\Features\Notifications\Services\NotificationService::class)
+                ->resultsPublished([$result->student_id], $result->term_id, now()->timestamp);
             $this->auditAction($request, 'result.published', $result, null, [
                 'student_id' => $result->student_id,
                 'subject_id' => $result->subject_id,
@@ -236,10 +238,15 @@ class ResultController extends Controller
             $query->whereHas('student', fn ($q) => $q->where('class_id', $classId));
         }
 
+        $studentIds = (clone $query)->distinct()->pluck('student_id');
         $count = $query->update([
             'published_at' => now(),
             'published_by' => $request->user()->id,
         ]);
+        if ($count > 0) {
+            app(\App\Features\Notifications\Services\NotificationService::class)
+                ->resultsPublished($studentIds, (int) $validated['term_id'], now()->timestamp);
+        }
         // Bulk publish has no single model row; anchor the audit on
         // the term so who published what scope is recoverable.
         $term = Term::find($validated['term_id']);

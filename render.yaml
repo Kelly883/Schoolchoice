@@ -22,6 +22,8 @@
 #                                 payment/refund jobs)
 #   schoolchoice-web-admin      : ADMIN_* seed (web only; remove
 #                                 ADMIN_PASSWORD after first seed)
+#   schoolchoice-storage-monitoring : disk drivers + AWS_* +
+#                                 MONITORING_* (web+worker)
 # The scheduler gets neither mail/payment nor admin secrets.
 #
 # Backups: there is deliberately NO cron service in this Blueprint.
@@ -165,6 +167,45 @@ envVarGroups:
       - key: ADMIN_PASSWORD
         sync: false
 
+  - name: schoolchoice-storage-monitoring
+    envVars:
+      # Object storage switch (web+worker; the worker runs jobs that
+      # touch files, the scheduler never does). Defaults keep both
+      # disks on the local persistent disk. To move to S3/R2: set
+      # the AWS_* values, copy
+      # existing files under private/ + public/ prefixes, then set
+      # the drivers to s3. NOTE: on Render the worker cannot share
+      # the web disk, so s3 is the way to make uploads visible to
+      # queued jobs.
+      - key: PRIVATE_DISK_DRIVER
+        value: local
+      - key: PUBLIC_DISK_DRIVER
+        value: local
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_DEFAULT_REGION
+        value: us-east-1
+      - key: AWS_BUCKET
+        sync: false
+      - key: AWS_ENDPOINT
+        sync: false
+      - key: AWS_URL
+        sync: false
+      - key: AWS_USE_PATH_STYLE_ENDPOINT
+        value: "false"
+      # Error monitoring webhook (off by default; web enqueues,
+      # worker delivers). Client-errors endpoint likewise gated.
+      - key: MONITORING_ENABLED
+        value: "false"
+      - key: MONITORING_WEBHOOK_URL
+        sync: false
+      - key: MONITORING_WEBHOOK_SECRET
+        sync: false
+      - key: MONITORING_CLIENT_ERRORS
+        value: "false"
+
 services:
   # --- Backend API (nginx + php-fpm in one Docker image) -------------------
   - type: web
@@ -196,6 +237,7 @@ services:
       - fromGroup: schoolchoice-backend-shared
       - fromGroup: schoolchoice-mail-payments
       - fromGroup: schoolchoice-web-admin
+      - fromGroup: schoolchoice-storage-monitoring
       - key: DATABASE_URL
         fromDatabase:
           name: schoolchoice-db
@@ -238,6 +280,7 @@ services:
     envVars:
       - fromGroup: schoolchoice-backend-shared
       - fromGroup: schoolchoice-mail-payments
+      - fromGroup: schoolchoice-storage-monitoring
       # No schoolchoice-web-admin: worker never seeds the super admin.
       - key: DATABASE_URL
         fromDatabase:

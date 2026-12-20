@@ -13,10 +13,14 @@ import {
   CardTitle,
   EmptyState,
   Input,
+  Pager,
+  SearchBar,
   Spinner,
+  useToast,
   Textarea,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
+import { isFormDirty, useUnsavedChanges } from '@/lib/hooks/useUnsavedChanges';
 import {
   communicationsService,
   formatDateTime,
@@ -48,6 +52,11 @@ const emptyForm: FormState = {
 
 export default function AdminNewsPage() {
   const [items, setItems] = useState<NewsArticle[] | null>(null);
+  const { toast } = useToast();
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState<number | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
   const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState<FormState>(emptyForm);
   const [image, setImage] = useState<File | null>(null);
@@ -55,19 +64,30 @@ export default function AdminNewsPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [baseline, setBaseline] = useState<FormState>(emptyForm);
+  useUnsavedChanges(
+    isFormDirty(form, baseline) || image !== null,
+    'You have unsaved changes to this form. Leave this page and lose them?'
+  );
 
   const load = useCallback(async () => {
     try {
-      setItems(await communicationsService.getAdminNews());
+      const result = await communicationsService.getAdminNewsPage({
+        search: search || undefined,
+        page,
+        per_page: 20,
+      });
+      setItems(result.items);
+      setLastPage(result.lastPage);
+      setTotal(result.total);
       setLoadError('');
     } catch (err) {
       setItems(null);
       setLoadError(parseApiError(err, 'Could not load news.').message);
     }
-  }, []);
+  }, [search, page]);
 
   useEffect(() => {
     const run = async () => {
@@ -79,7 +99,7 @@ export default function AdminNewsPage() {
   function startEdit(a: NewsArticle) {
     setEditing(a);
     setImage(null);
-    setForm({
+    const editForm = {
       title: a.title,
       slug: a.slug,
       content: a.content,
@@ -88,15 +108,17 @@ export default function AdminNewsPage() {
       is_published: a.is_published,
       published_at: toDateTimeLocal(a.published_at),
       remove_image: false,
-    });
+    };
+    setForm(editForm);
+    setBaseline(editForm);
     setFormError('');
     setFieldErrors({});
-    setNotice('');
   }
 
   function resetForm() {
     setEditing(null);
     setForm(emptyForm);
+    setBaseline(emptyForm);
     setImage(null);
     setFormError('');
     setFieldErrors({});
@@ -107,7 +129,6 @@ export default function AdminNewsPage() {
     setSaving(true);
     setFormError('');
     setFieldErrors({});
-    setNotice('');
     const input = {
       title: form.title.trim(),
       slug: form.slug.trim() || null,
@@ -122,10 +143,10 @@ export default function AdminNewsPage() {
     try {
       if (editing) {
         await communicationsService.updateNews(editing.id, input);
-        setNotice('Article updated.');
+        toast({ title: 'Article updated.', variant: 'success' });
       } else {
         await communicationsService.createNews(input);
-        setNotice('Article created.');
+        toast({ title: 'Article created.', variant: 'success' });
       }
       resetForm();
       await load();
@@ -144,7 +165,7 @@ export default function AdminNewsPage() {
       await communicationsService.deleteNews(id);
       setConfirmDeleteId(null);
       if (editing?.id === id) resetForm();
-      setNotice('Article deleted.');
+      toast({ title: 'Article deleted.', variant: 'success' });
       await load();
     } catch (err) {
       setLoadError(parseApiError(err, 'Could not delete the article.').message);
@@ -160,7 +181,6 @@ export default function AdminNewsPage() {
           title="News"
           subtitle="Published articles appear on the public website."
         />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {loadError && (
           <Alert variant="error">
             {loadError}{' '}
@@ -169,6 +189,15 @@ export default function AdminNewsPage() {
             </button>
           </Alert>
         )}
+
+        <SearchBar
+          value={search}
+          onSearch={(term) => {
+            setSearch(term);
+            setPage(1);
+          }}
+          placeholder="Search news"
+        />
 
         <Card>
           <CardHeader>
@@ -340,6 +369,15 @@ export default function AdminNewsPage() {
                 ))}
               </ul>
             )}
+            <div className="mt-4">
+              <Pager
+                page={page}
+                lastPage={lastPage}
+                total={total}
+                onPageChange={setPage}
+                itemLabel="articles"
+              />
+            </div>
           </CardContent>
         </Card>
       </div>

@@ -5,7 +5,7 @@ use App\Features\Gallery\Controllers\AdminGalleryController;
 use App\Features\Gallery\Controllers\GalleryController;
 
 // Public reads (unchanged contract).
-Route::prefix('gallery')->group(function () {
+Route::prefix('gallery')->middleware('public-cache')->group(function () {
     Route::get('/', [GalleryController::class, 'index'])->name('gallery.index');
     // Declared before {id} so "featured" is never captured as an id.
     Route::get('/featured', [GalleryController::class, 'featured'])->name('gallery.featured');

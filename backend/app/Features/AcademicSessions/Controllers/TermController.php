@@ -4,6 +4,7 @@ namespace App\Features\AcademicSessions\Controllers;
 
 use App\Features\Students\Services\PeoplePresenter;
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\Attendance;
 use App\Models\Result;
 use App\Models\Term;
@@ -26,7 +27,9 @@ class TermController extends Controller
             $query->where('academic_session_id', (int) $request->query('academic_session_id'));
         }
 
-        $terms = $query->get()->map(fn (Term $t) => PeoplePresenter::term($t));
+        ListQuery::applySearch($query, $request, ['name']);
+        $terms = ListQuery::run($query, $request, 1000,
+            fn (Term $t) => PeoplePresenter::term($t));
 
         return response()->json(['success' => true, 'data' => $terms]);
     }

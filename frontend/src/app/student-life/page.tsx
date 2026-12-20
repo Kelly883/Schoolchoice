@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { pageMetadata } from '@/lib/public-site';
 
 export const metadata = pageMetadata({
@@ -47,6 +48,12 @@ export default function StudentLifePage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Student Life', path: '/student-life' },
+          ]}
+        />
         <PageHeader
           title="Student Life"
           subtitle="Learning does not stop at the classroom door — here is life beyond lessons."

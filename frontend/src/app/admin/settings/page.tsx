@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AdminLayout } from '@/components/layout';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Spinner, Textarea } from '@/components/ui';
+import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Spinner, Textarea, useToast } from '@/components/ui';
+import { isFormDirty, useUnsavedChanges } from '@/lib/hooks/useUnsavedChanges';
 import { parseApiError } from '@/lib/api/errors';
 import { settingsService } from '@/lib/api/settings';
 
 export default function AdminSettingsPage() {
+  const { toast } = useToast();
   const [form, setForm] = useState({
     school_name: '',
     contact_email: '',
@@ -31,13 +33,20 @@ export default function AdminSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+  // Snapshot of the last loaded/saved form: the unsaved-changes guard
+  // (incl. the admission-letter body on this page) compares against it.
+  const [baseline, setBaseline] = useState<typeof form | null>(null);
+  useUnsavedChanges(
+    !loading && baseline !== null && isFormDirty(form, baseline),
+    'You have unsaved settings changes. Leave this page and lose them?'
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const settings = await settingsService.school();
-      setForm({
+      const loadedForm = {
         school_name: settings.school_name ?? '',
         contact_email: settings.contact_email ?? '',
         contact_phone: settings.contact_phone ?? '',
@@ -56,7 +65,9 @@ export default function AdminSettingsPage() {
           settings.map_longitude != null ? String(settings.map_longitude) : '',
         storage_quota_mb_per_user: String(settings.storage_quota_mb_per_user ?? 200),
         storage_quota_mb_school: String(settings.storage_quota_mb_school ?? 5120),
-      });
+      };
+      setForm(loadedForm);
+      setBaseline(loadedForm);
     } catch (err) {
       setError(parseApiError(err, 'Could not load school settings.').message);
     } finally {
@@ -100,7 +111,7 @@ export default function AdminSettingsPage() {
         storage_quota_mb_per_user: Number(form.storage_quota_mb_per_user) || 0,
         storage_quota_mb_school: Number(form.storage_quota_mb_school) || 0,
       });
-      setForm({
+      const savedForm = {
         school_name: updated.school_name,
         contact_email: updated.contact_email ?? '',
         contact_phone: updated.contact_phone ?? '',
@@ -119,8 +130,16 @@ export default function AdminSettingsPage() {
           updated.map_longitude != null ? String(updated.map_longitude) : '',
         storage_quota_mb_per_user: String(updated.storage_quota_mb_per_user ?? 200),
         storage_quota_mb_school: String(updated.storage_quota_mb_school ?? 5120),
-      });
+      };
+      setForm(savedForm);
+      setBaseline(savedForm);
       setSaved(true);
+      toast({
+        title: 'Settings saved',
+        description:
+          'The school name and contact details now appear in the portal headers.',
+        variant: 'success',
+      });
     } catch (err) {
       const info = parseApiError(err, 'Could not save school settings.');
       setError(info.message);

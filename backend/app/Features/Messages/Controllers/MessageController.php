@@ -4,6 +4,7 @@ namespace App\Features\Messages\Controllers;
 
 use App\Features\Notifications\Services\NotificationService;
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\Message;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -33,14 +34,27 @@ class MessageController extends Controller
     {
         $user = $request->user();
 
-        $roots = Message::with(['sender:id,name,role', 'recipient:id,name,role'])
+        $rootsQuery = Message::with(['sender:id,name,role', 'recipient:id,name,role'])
             ->whereNull('parent_id')
             ->when(!$this->isAdmin($user), fn ($q) => $q->where(
                 fn ($sub) => $sub->where('sender_id', $user->id)->orWhere('recipient_id', $user->id)
             ))
-            ->orderByDesc('updated_at')
-            ->limit(100)
-            ->get();
+            ->orderByDesc('updated_at');
+        $search = ListQuery::searchTerm($request);
+        if ($search !== null) {
+            $like = '%' . addcslashes(strtolower($search), '%_\\') . '%';
+            $rootsQuery->where(function ($q) use ($like) {
+                $q->whereRaw("LOWER(subject) LIKE ? ESCAPE '\\'", [$like])
+                    ->orWhereHas('sender', fn ($u) => $u->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like]))
+                    ->orWhereHas('recipient', fn ($u) => $u->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like]));
+            });
+        }
+        // Legacy default: latest 100 threads as a plain array.
+        // ?per_page/?page: paginator over threads.
+        $paginator = ListQuery::wantsPagination($request)
+            ? $rootsQuery->paginate(min(100, max(1, (int) $request->query('per_page', 20))))
+            : null;
+        $roots = $paginator ? $paginator->getCollection() : $rootsQuery->limit(100)->get();
 
         $rootIds = $roots->pluck('id')->all();
         $stats = collect();
@@ -88,6 +102,12 @@ class MessageController extends Controller
                 'updated_at' => ($last?->created_at ?? $root->updated_at)?->toIso8601String(),
             ];
         });
+
+        if ($paginator) {
+            $paginator->setCollection($threads->values());
+
+            return response()->json(['success' => true, 'data' => $paginator]);
+        }
 
         return response()->json(['success' => true, 'data' => $threads]);
     }

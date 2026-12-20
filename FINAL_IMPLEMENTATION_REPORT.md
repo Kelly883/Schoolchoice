@@ -1,28 +1,52 @@
 # School Digital Platform — Final Implementation Report
 
-**Date:** 2026-12-19 · **Status: final-audit set PUSHED to remote main
-`afd4d95` (local HEAD `17c1ff8`, same tree); the PRD-closure pass
-below (refund pre-enablement backlog + re-probe, perf/a11y evidence,
-Playwright 12-journey extension) is LOCAL ONLY on top — not
-committed, not pushed, not deployed. Push decision is the owner's.**
-The untracked `.github/workflows/ci.yml` is preserved separately
-(still untracked — the GitHub App cannot push workflow files, so CI
-does not exist in the remote yet) and `frontend/public/og-image.png`
-still needs the owner's UI commit. **Refunds remain gated OFF**
-(`REFUNDS_ENABLED=false`, server-enforced, default false in code
-config / `.env.example` / `render.yaml` / `docker-compose.yml`).
-The local pre-enablement backlog is now closed (pair-aware
-evidence, suspect-scoring penalty, own-refresh failed closure,
-adversarial re-probe — §8), but enabling still requires a sandbox
-refund run on both gateways, CI on the exact tree, and the owner's
-explicit enablement decision.
+**Date:** 2026-12-19 · **Status: PRD-closure set PUSHED to remote main
+`5fcbe92` (local HEAD `10dd9b6`, same tree); a further local-only
+completion pass (below) is uncommitted on top — not pushed, not
+deployed. Push decision is the owner's.** Untracked
+`.github/workflows/ci.yml` + `.github/dependabot.yml` are preserved
+separately (copies in `~/workspace/your_files/schoolchoice-ci/`; the
+GitHub App cannot push `.github/` files, so CI does not exist in the
+remote yet) and `frontend/public/og-image.png` still needs the
+owner's UI upload. **Refunds remain gated OFF**
+(`REFUNDS_ENABLED=false`, server-enforced, default false everywhere);
+local pre-enablement backlog closed, enabling still requires sandbox
+refund run + CI + owner's explicit decision.
+
+**Completion pass (local, this update):** re-read PRD + this report,
+implemented every remaining code-able gap: shared session-expiry
+warning UI + session metadata + refresh absolute-cap fix; enquiries
+admin (list/status/dashboard metric/staff notify/ack email); tours
+admin queue + validation/capacity + booker/staff emails; application
+confirmation email + staff notifications; admin receipts; printable
+report cards (parent/student, position/attendance) + printable
+receipt; admission-letter decision date + placeholders; dashboard
+metrics completed; bulk invoicing (preview/dry-run, idempotent),
+class promotion (preview/capacity), student CSV import (dry-run,
+all-or-nothing); search/pagination on capped admin lists;
+notification-gap triggers (students/class teacher, schedule cancel,
+results, absence, invoice issued, document upload); validation
+(child DOB age, duplicate active application, teacher timetable
+double-booking); public calendar page + `GET /calendar`; design
+system Tabs/Toast/Table + env-gated `/design-system` isolation page;
+warning-token AA contrast; monitoring/error-reporting hooks
+(config-gated webhook + client-errors endpoint, redacted/deduped);
+health operations signals (queue/failed/scheduler heartbeat/disk);
+`admin:recover` command; S3 private/public disk switch
+(config-tested, no real bucket exercised); next/image CMS images;
+Article/Event/Breadcrumb JSON-LD + manifest; per-field form errors +
+unsaved-changes guard; CI hardening (expanded PG16 suite list,
+bundle budget, compose health smoke, no main-run cancellation) +
+dependabot config; stale phase-doc banners; root env example
+completed. Backend suite **473 tests / 4476 assertions** (SQLite;
+warnings are the known missing-`.env` notice, zero failures);
+frontend lint/type/build clean; Playwright **198 tests listed, not
+run** (no Chromium in VM). PostgreSQL not rerun (no PG in VM).
 
 > **Headline verdict:** The platform is feature-complete against the PRD
 > locally — public site, admissions (fee/scheduling/letter/enrollment),
 > parent/admin/teacher/student portals, assignments, Paystack + Flutterwave
-> payments, and notifications — with a green 432-test backend suite
-> (425 at final-audit push + 7 refund-backlog/re-probe regressions;
-> 4008 assertions) and a clean frontend lint/type/build. It is **not
+> payments, and notifications — with a green 473-test backend suite (4476 assertions) and a clean frontend lint/type/build. It is **not
 > production-ready as operated**: it has never been deployed, never
 > run against gateway sandboxes, never run in a real browser
 > (Chromium unavailable in this environment — exact blocker in §5),
@@ -132,7 +156,7 @@ Status key: **Done (local)** = implemented and test-covered locally;
 | 2 Architecture | Done | `ARCHITECTURE.md`; feature-folder backend, route boundaries, auth/payment/notification/audit design. Assignments domain implemented (see chunk 6 note in §1). |
 | 3 Design system | Done (local) | Token palette/type/spacing, buttons/forms/cards/tables/badges, loading/empty/error states, focus-visible styles, skip link, 44px touch targets, reduced-motion support. Not verified in a real browser. |
 | 4 Public website | Done (local) | All PRD routes exist (`/`, about, academics ×4, admissions ×5, school-tour, student-life, facilities, achievements, gallery, news + slug, events, contact, faq, privacy, terms). Testimonials, WhatsApp CTA, map, JSON-LD, gallery video added chunk 3. Content is template/demo until the school supplies real copy/photos; OG image file exists locally but still needs the owner's UI commit to reach the remote (see §9). |
-| 5 Test public site | Partial | Playwright specs (5 files, 166 listed, 12-journey map) but **never run** — Chromium headless shell absent in this environment (§5). Lint/type/build green; static a11y checks in §7. |
+| 5 Test public site | Partial | Playwright specs (7 files, 198 listed, 12-journey map) but **never run** — Chromium headless shell absent in this environment (§5). Lint/type/build green; static a11y checks in §7. |
 | 6 Authentication | Done (local) | Login/logout, reset, verification, expiry, RBAC, throttling, shared session handling. Bearer-token storage is an accepted risk (above). |
 | 7 Admissions | Done (local) | Full workflow: enquiry/tour → multi-step application → documents → application fee (gateway) → review → exam/interview scheduling → decision → letter (HTML-printable, not PDF) → enrollment conversion; tracking by number + email/token; admin queue, messaging, CSV export, audit. |
 | 8 Test admissions | Done (local) | `AdmissionsTest` + `AdmissionsCompletionTest` in the 432-test suite; fee/tracking Playwright journeys (not run). |
@@ -342,7 +366,7 @@ Known limitations:
 2. No gateway sandbox run (Paystack/Flutterwave test keys) — payments are
    verified only against mocks/fakes in the test suite.
 3. No browser E2E run ever (Chromium headless shell absent here,
-   §5); Playwright specs (166 listed) are written and parse,
+   §5); Playwright specs (198 listed) are written and parse,
    nothing more.
 4. Refunds gated OFF; local backlog closed, sandbox run + owner
    enablement decision outstanding (§8).
@@ -358,13 +382,15 @@ Known limitations:
 
 Owner steps checklist (in order):
 - [x] Final-audit set pushed to remote main `afd4d95` (owner-approved).
-- [ ] Review and approve this local PRD-closure pass for commit/push
+- [ ] Review and approve this local completion pass for commit/push
       (nothing in this report authorizes that step; push decision
       is the owner's).
-- [ ] UI-commit `.github/workflows/ci.yml` and
+- [ ] UI-commit `.github/workflows/ci.yml`,
+      `.github/dependabot.yml` and upload
       `frontend/public/og-image.png` to the remote (the GitHub App
-      cannot push workflow files; without this there is no CI and
-      the OG image 404s in production).
+      cannot push `.github/` files; without this there is no CI and
+      the OG image 404s in production). Copies:
+      `~/workspace/your_files/schoolchoice-ci/`.
 - [ ] CI green on the exact tree, including Docker builds and the
       PostgreSQL 16 money/auth suites.
 - [ ] Decide git-history credential handling (rewrite vs rotate/accept).
@@ -373,7 +399,7 @@ Owner steps checklist (in order):
       webhook cases, **and the sandbox refund run** (`DEPLOYMENT.md`
       §7) before any live key.
 - [ ] Install Chromium (CI or local) and run the Playwright suite
-      (166 tests); fix what it finds.
+      (198 tests); fix what it finds.
 - [ ] Staging deploy per `DEPLOYMENT.md` §3–5 (Postgres 16, env
       secrets, SMTP, storage, domain/TLS); backup + test-restore;
       monitoring/alerting wiring (§10.5); post-deploy smoke (§11).
@@ -408,7 +434,7 @@ Owner steps checklist (in order):
 - *No unexplained console/build errors:* Build/lint/type clean; console
   unverified without a browser.
 - *Critical workflows have test coverage:* Yes at API level (432 tests);
-  browser coverage pending first run (166 specs listed).
+  browser coverage pending first run (198 specs listed).
 - *Final implementation report complete:* This document.
 
 **Bottom line:** code-complete and test-covered locally; the remaining work

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { pageMetadata } from '@/lib/public-site';
 
 export const metadata = pageMetadata({
@@ -67,6 +68,13 @@ export default function AdmissionsRequirementsPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Admissions', path: '/admissions' },
+            { name: 'Admission Requirements', path: '/admissions/requirements' },
+          ]}
+        />
         <PageHeader
           title="Admission Requirements"
           subtitle="What you need to apply, and the steps from application to enrolment."

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { pageMetadata } from '@/lib/public-site';
 
 export const metadata = pageMetadata({
@@ -57,6 +58,12 @@ export default function FacilitiesPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Facilities', path: '/facilities' },
+          ]}
+        />
         <PageHeader
           title="Our Facilities"
           subtitle="The spaces where our students learn, play, create and grow."

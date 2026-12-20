@@ -102,14 +102,20 @@ class ScheduleController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($slot, $validated) {
+        $released = collect();
+        DB::transaction(function () use ($slot, $validated, &$released) {
             $slot->update($validated);
             if (($validated['status'] ?? null) === 'cancelled') {
                 // Cancelling a slot releases its applicants.
+                $released = $slot->assignments()->where('status', 'assigned')->get();
                 $slot->assignments()->where('status', 'assigned')
                     ->update(['status' => 'cancelled']);
             }
         });
+        foreach ($released as $assignment) {
+            app(\App\Features\Notifications\Services\NotificationService::class)
+                ->scheduleAssignmentChanged($assignment->fresh());
+        }
 
         $this->auditSlot('admissions.slot_updated', $slot->fresh(), $request, array_keys($validated));
 
@@ -249,6 +255,7 @@ class ScheduleController extends Controller
             'notes' => 'nullable|string|max:2000',
         ]);
 
+        $oldStatus = $assignment->status;
         $error = DB::transaction(function () use ($assignment, $validated) {
             $slot = AdmissionSlot::whereKey($assignment->slot_id)->lockForUpdate()->first();
             $locked = ApplicationScheduleAssignment::whereKey($assignment->id)->lockForUpdate()->first();
@@ -282,6 +289,11 @@ class ScheduleController extends Controller
         }
 
         $assignment = $assignment->fresh(['slot', 'application']);
+        if ($oldStatus !== $assignment->status
+            && in_array($assignment->status, ['cancelled', 'no_show'], true)) {
+            app(\App\Features\Notifications\Services\NotificationService::class)
+                ->scheduleAssignmentChanged($assignment);
+        }
         $this->admissions->audit('admissions.schedule_assignment_updated', $assignment->application, $request->user()->id, [
             'assignment_id' => $assignment->id,
             'slot_id' => $assignment->slot_id,

@@ -5,9 +5,12 @@
 > authentication is complete end to end (email verification, password reset,
 > frontend wired to the API), migrations are PostgreSQL-16-safe and seeders
 > idempotent with env-only admin creation, rate limiting and security
-> headers are registered, and CI exists. Portal features and payments
-> hardening are still outstanding — the platform is not production-ready
-> overall. See README "Phase status" for the current honest state.
+> headers are registered, and CI exists. Portal features, payments hardening and PRD completion (admissions fee/
+> scheduling/letter/enrollment, assignments, student portal, notifications,
+> enquiries/receipts admin, monitoring hooks, S3 storage switch) have since
+> been built and test-covered locally; refunds remain gated OFF pending
+> sandbox proof. Laravel is now 12.77 (table below is historical). See
+> `FINAL_IMPLEMENTATION_REPORT.md` for the current honest state.
 
 **Status**: COMPLETE — verified against live codebase
 **Date**: 2026-09-20

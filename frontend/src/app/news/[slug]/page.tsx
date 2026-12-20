@@ -3,6 +3,10 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { Alert } from '@/components/ui/Alert';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
+import { CmsImage } from '@/components/shared/CmsImage';
+import { JsonLd } from '@/components/shared/JsonLd';
+import { buildArticleJsonLd } from '@/lib/structured-data';
 import {
   formatPublicDate,
   getPublicNews,
@@ -70,7 +74,10 @@ export async function generateMetadata({
 
 export default async function NewsArticlePage({ params }: NewsArticlePageProps) {
   const { slug } = await params;
-  const result = await getPublicNewsArticle(slug);
+  const [result, settings] = await Promise.all([
+    getPublicNewsArticle(slug),
+    getSchoolSettings(),
+  ]);
 
   if (result.status === 'not-found') {
     notFound();
@@ -79,6 +86,20 @@ export default async function NewsArticlePage({ params }: NewsArticlePageProps) 
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'School News', path: '/news' },
+            ...(result.status === 'ok'
+              ? [{ name: result.article.title }]
+              : [{ name: 'Article' }]),
+          ]}
+        />
+        {result.status === 'ok' && (
+          <JsonLd
+            data={buildArticleJsonLd(result.article, settings.schoolName)}
+          />
+        )}
         <p className="mb-6">
           <Link href="/news" className="text-primary-600 hover:underline text-sm font-medium">
             ← Back to school news
@@ -109,13 +130,14 @@ export default async function NewsArticlePage({ params }: NewsArticlePageProps) 
               </p>
             )}
             {result.article.featured_image && (
-              // CMS-uploaded image on the school API host; next/image
-              // remote patterns are deploy-configured, so use <img>.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <CmsImage
                 src={result.article.featured_image}
                 alt={result.article.title}
+                width={1200}
+                height={675}
+                sizes="(max-width: 768px) 100vw, 768px"
                 className="w-full rounded-lg object-cover mb-8"
+                priority
               />
             )}
             <div className="space-y-4">

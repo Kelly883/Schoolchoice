@@ -92,6 +92,24 @@ x-backend-env: &backend-env
   # Refund issuance gate: OFF until DEPLOYMENT.md §7 checklist passes.
   REFUNDS_ENABLED: ${REFUNDS_ENABLED:-false}
   FILESYSTEM_DISK: local
+  # Disk switch: local (default, backend_storage volume) or s3
+  # (shared bucket, private/ + public/ prefixes; copy existing
+  # files into the bucket before flipping).
+  PRIVATE_DISK_DRIVER: ${PRIVATE_DISK_DRIVER:-local}
+  PUBLIC_DISK_DRIVER: ${PUBLIC_DISK_DRIVER:-local}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+  AWS_BUCKET: ${AWS_BUCKET:-}
+  AWS_ENDPOINT: ${AWS_ENDPOINT:-}
+  AWS_URL: ${AWS_URL:-}
+  AWS_USE_PATH_STYLE_ENDPOINT: ${AWS_USE_PATH_STYLE_ENDPOINT:-false}
+  # Error monitoring webhook + browser client-errors (both off by
+  # default; web enqueues, worker delivers).
+  MONITORING_ENABLED: ${MONITORING_ENABLED:-false}
+  MONITORING_WEBHOOK_URL: ${MONITORING_WEBHOOK_URL:-}
+  MONITORING_WEBHOOK_SECRET: ${MONITORING_WEBHOOK_SECRET:-}
+  MONITORING_CLIENT_ERRORS: ${MONITORING_CLIENT_ERRORS:-false}
 
 x-backend-common: &backend-common
   build:
@@ -246,6 +264,10 @@ services:
       PAYSTACK_SECRET_KEY: ""
       FLUTTERWAVE_SECRET_KEY: ""
       FLUTTERWAVE_WEBHOOK_SECRET_HASH: ""
+      # Storage/monitoring secrets likewise stay off the scheduler
+      # (it only enqueues; the worker delivers/signs).
+      AWS_SECRET_ACCESS_KEY: ""
+      MONITORING_WEBHOOK_SECRET: ""
     # Exactly one scheduler instance, ever (duplicate runs = duplicate
     # scheduled work: pruning, reminders, ...).
     command: ["php", "artisan", "schedule:work"]

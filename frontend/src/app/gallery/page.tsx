@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
+import { CmsImage } from '@/components/shared/CmsImage';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Alert } from '@/components/ui/Alert';
 import { getPublicGallery, pageMetadata } from '@/lib/public-site';
@@ -17,6 +19,12 @@ export default async function GalleryPage() {
   return (
     <PublicLayout>
       <div className="container-wide section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Gallery', path: '/gallery' },
+          ]}
+        />
         <PageHeader
           title="Gallery"
           subtitle="Moments from school life — classrooms, events, sports and celebrations, in photos and video."
@@ -56,14 +64,13 @@ export default async function GalleryPage() {
                       allowFullScreen
                     />
                   ) : item.image_url ? (
-                    /* CMS-uploaded image on the school API host; next/image
-                        remote patterns are deploy-configured, so use <img>. */
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
+                    <CmsImage
                       src={item.image_url}
                       alt={item.caption || item.title}
+                      width={800}
+                      height={600}
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                       className="w-full h-64 object-cover"
-                      loading="lazy"
                     />
                   ) : (
                     <div className="flex h-64 items-center justify-center bg-neutral-100 text-neutral-500">

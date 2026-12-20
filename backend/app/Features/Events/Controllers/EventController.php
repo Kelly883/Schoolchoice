@@ -3,6 +3,7 @@
 namespace App\Features\Events\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\Event;
 use App\Models\Term;
 use Illuminate\Http\JsonResponse;
@@ -18,12 +19,11 @@ use Illuminate\Validation\ValidationException;
 class EventController extends Controller
 {
     /** Admin: all events, public and internal, newest first. */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $items = Event::orderByDesc('event_date')
-            ->limit(200)
-            ->get()
-            ->map(fn (Event $e) => $this->present($e));
+        $query = Event::orderByDesc('event_date');
+        ListQuery::applySearch($query, $request, ['title', 'description', 'location']);
+        $items = ListQuery::run($query, $request, 200, fn (Event $e) => $this->present($e));
 
         return response()->json(['success' => true, 'data' => $items]);
     }
@@ -117,6 +117,16 @@ class EventController extends Controller
     }
 
     /**
+     * Public calendar (GET /calendar, unauthenticated): published
+     * (is_public) events plus term/session dates, same shape and
+     * ?from=&to= range rules as the parent feed.
+     */
+    public function publicCalendar(Request $request): JsonResponse
+    {
+        return $this->calendarFeed($request, publicOnly: true);
+    }
+
+    /**
      * Admin calendar: ALL events (internal included) plus term dates,
      * same shape/range rules as the parent feed. Route-enforced to
      * super_admin / school_admin.
@@ -166,11 +176,24 @@ class EventController extends Controller
                 'is_current' => (bool) $t->is_current,
             ]);
 
+        $sessions = \App\Models\AcademicSession::orderBy('start_date')
+            ->when($request->query('from'), fn ($q) => $q->where('end_date', '>=', $from->toDateString()))
+            ->when($to, fn ($q) => $q->where('start_date', '<=', $to->toDateString()))
+            ->get()
+            ->map(fn ($session) => [
+                'id' => $session->id,
+                'name' => $session->name,
+                'start_date' => $session->start_date?->toDateString(),
+                'end_date' => $session->end_date?->toDateString(),
+                'is_current' => (bool) $session->is_current,
+            ]);
+
         return response()->json([
             'success' => true,
             'data' => [
                 'events' => $events,
                 'terms' => $terms,
+                'sessions' => $sessions,
             ],
         ]);
     }

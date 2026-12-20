@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { getSchoolSettings, pageMetadata } from '@/lib/public-site';
 import { JsonLd } from '@/components/shared/JsonLd';
 import { buildFaqJsonLd } from '@/lib/structured-data';
@@ -284,6 +285,12 @@ export default async function FaqPage() {
         )}
       />
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Frequently Asked Questions', path: '/faq' },
+          ]}
+        />
         <PageHeader
           title="Frequently Asked Questions"
           subtitle="Admissions, fees, the parent portal and visiting the school."

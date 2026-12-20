@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { PageHeader } from '@/components/shared/PageHeader';
 import {
   Alert,
@@ -44,6 +45,11 @@ export default function StudentResultsPage() {
         title="Results"
         subtitle="Your published results. Unpublished results are not shown."
       />
+      <p>
+        <Link href="/student/report-card" className="btn-outline btn-sm inline-flex">
+          View printable report card
+        </Link>
+      </p>
       {loadError && (
         <Alert variant="error">
           {loadError}{' '}

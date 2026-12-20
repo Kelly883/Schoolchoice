@@ -6,7 +6,8 @@ use App\Features\Fees\Controllers\InvoiceController;
 use App\Features\Payments\Controllers\PaymentController;
 
 // Public fee schedule (admissions/fees page).
-Route::get('fee-structures', [FeeStructureController::class, 'publicIndex']);
+Route::get('fee-structures', [FeeStructureController::class, 'publicIndex'])
+    ->middleware('public-cache');
 
 Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin,finance_officer'])->group(function () {
     Route::get('fee-structures', [FeeStructureController::class, 'index']);
@@ -17,6 +18,7 @@ Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin,fin
 
     Route::get('invoices', [InvoiceController::class, 'index']);
     Route::post('invoices', [InvoiceController::class, 'store']);
+    Route::post('invoices/bulk', [InvoiceController::class, 'bulkStore']);
     Route::get('invoices/{id}', [InvoiceController::class, 'show'])->whereNumber('id');
 
     Route::get('payments', [PaymentController::class, 'index']);

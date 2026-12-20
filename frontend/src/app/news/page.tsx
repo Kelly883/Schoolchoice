@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
+import { CmsImage } from '@/components/shared/CmsImage';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Alert } from '@/components/ui/Alert';
 import { formatPublicDate, getPublicNews, pageMetadata } from '@/lib/public-site';
@@ -17,6 +19,12 @@ export default async function NewsPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'School News', path: '/news' },
+          ]}
+        />
         <PageHeader
           title="School News"
           subtitle="Latest news and announcements from our school."
@@ -44,14 +52,13 @@ export default async function NewsPage() {
             {news.data.map((article) => (
               <li key={article.id} className="card overflow-hidden flex flex-col">
                 {article.featured_image && (
-                  // CMS-uploaded image on the school API host; next/image
-                  // remote patterns are deploy-configured, so use <img>.
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <CmsImage
                     src={article.featured_image}
                     alt={article.title}
+                    width={800}
+                    height={450}
+                    sizes="(max-width: 768px) 100vw, 50vw"
                     className="w-full h-48 object-cover"
-                    loading="lazy"
                   />
                 )}
                 <div className="card-padded flex-1 flex flex-col">

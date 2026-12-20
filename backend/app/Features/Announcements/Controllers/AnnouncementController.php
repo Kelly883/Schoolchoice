@@ -3,6 +3,7 @@
 namespace App\Features\Announcements\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Jobs\DispatchAnnouncementNotificationsJob;
 use App\Models\Announcement;
 use App\Models\ParentModel;
@@ -15,14 +16,14 @@ use Illuminate\Validation\ValidationException;
 class AnnouncementController extends Controller
 {
     /** Admin: every announcement, drafts and scheduled included. */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $items = Announcement::with(['publisher:id,name', 'schoolClass:id,name,section'])
+        $query = Announcement::with(['publisher:id,name', 'schoolClass:id,name,section'])
             ->orderByDesc('is_pinned')
-            ->latest()
-            ->limit(200)
-            ->get()
-            ->map(fn (Announcement $a) => $this->present($a));
+            ->latest();
+        ListQuery::applySearch($query, $request, ['title', 'content']);
+        // Legacy default: capped array. ?per_page/?page: paginator.
+        $items = ListQuery::run($query, $request, 200, fn (Announcement $a) => $this->present($a));
 
         return response()->json(['success' => true, 'data' => $items]);
     }

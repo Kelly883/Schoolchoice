@@ -5,30 +5,22 @@ admissions, parent portal, admin portal, teacher portal, student portal,
 assignments/submissions, and payments
 (including refunds).
 
-> **Status: feature-complete, final-audit set pushed to remote
-> main (`afd4d95`, local `17c1ff8` same tree); PRD-closure pass
-> (refund pre-enablement backlog + re-probe, perf/a11y evidence,
-> Playwright 12-journey specs) local-only pending owner review;
-> not yet deployed. Backend suite 432 tests / 4008 assertions;
-> frontend lint/type/build clean; Playwright 166 tests listed,
-> not run (no Chromium in the dev VM).** Foundation/auth, payments + refunds,
-> admin/parent/teacher/student portals, assignments (teacher publish/grade,
-student submit, parent read-only; `assignments_enabled` settings toggle,
-default on), public content, and deploy
-> configuration (Docker, Compose, Render blueprint, backup/restore
-> scripts) are built and test-covered. An independent
-> production-readiness audit found P0/P1 issues (modal focus trap,
-> admissions data loss, applicant documents, upload timeouts,
-> notifications, tracking credentials in query strings, refund
-> maker-checker, authenticated-upload abuse bounds, student-account
-> linking, backup encryption, container sizing) — fixes are built
-> and test-covered locally but **not yet pushed**, and this is
-> **not** production-ready yet.
-> Before live use: push the audit fixes + CI workflow, run the gateway sandbox
-> flows with test keys, set production secrets/mail, replace template
-> legal text and demo content with the school's own, resolve the
-> git-history credential decision (DEPLOYMENT.md), and complete a
-> first real deployment. See "Phase status" below.
+> **Status: PRD feature-complete in code; remote main `5fcbe92`
+> (local `10dd9b6` same tree) plus a local-only completion pass
+> (session-expiry warning, enquiries/tours/receipts admin, public
+> calendar, design-system Tabs/Toast/Table + gated isolation page,
+> monitoring/error-reporting hooks, `admin:recover`, S3 storage
+> switch, printable report cards/receipts, bulk invoicing/promotion/
+> CSV import, capped-list search/pagination, notification-gap and
+> validation fixes, health operations signals) pending owner review;
+> not yet deployed. Backend suite 473 tests; frontend lint/type/build
+> clean; Playwright 198 tests listed, not run (no Chromium in the
+> dev VM).** This is **not** production-ready as operated yet:
+> before live use, UI-commit `ci.yml` (+ `dependabot.yml`,
+> `og-image.png`), CI green, gateway sandbox flows with test keys,
+> production secrets/mail, real content/legal text, git-history
+> credential decision, first real deployment. See
+> `FINAL_IMPLEMENTATION_REPORT.md`.
 >
 > **Refunds are gated off by default** (`REFUNDS_ENABLED=false`):
 > refund creation/approval/retry are refused server-side and hidden

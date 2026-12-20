@@ -13,7 +13,10 @@ import {
   CardTitle,
   EmptyState,
   Input,
+  Pager,
+  SearchBar,
   Spinner,
+  useToast,
   Textarea,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
@@ -43,6 +46,11 @@ const emptyForm: FormState = {
 
 export default function AdminGalleryPage() {
   const [items, setItems] = useState<GalleryItem[] | null>(null);
+  const { toast } = useToast();
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState<number | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
   const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState<FormState>(emptyForm);
   const [image, setImage] = useState<File | null>(null);
@@ -50,19 +58,25 @@ export default function AdminGalleryPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setItems(await communicationsService.getAdminGallery());
+      const result = await communicationsService.getAdminGalleryPage({
+        search: search || undefined,
+        page,
+        per_page: 20,
+      });
+      setItems(result.items);
+      setLastPage(result.lastPage);
+      setTotal(result.total);
       setLoadError('');
     } catch (err) {
       setItems(null);
       setLoadError(parseApiError(err, 'Could not load the gallery.').message);
     }
-  }, []);
+  }, [search, page]);
 
   useEffect(() => {
     const run = async () => {
@@ -84,7 +98,6 @@ export default function AdminGalleryPage() {
     });
     setFormError('');
     setFieldErrors({});
-    setNotice('');
   }
 
   function resetForm() {
@@ -110,7 +123,6 @@ export default function AdminGalleryPage() {
     setSaving(true);
     setFormError('');
     setFieldErrors({});
-    setNotice('');
     const input = {
       title: form.title.trim(),
       caption: form.caption.trim() || null,
@@ -124,10 +136,10 @@ export default function AdminGalleryPage() {
     try {
       if (editing) {
         await communicationsService.updateGalleryItem(editing.id, input);
-        setNotice('Gallery item updated.');
+        toast({ title: 'Gallery item updated.', variant: 'success' });
       } else {
         await communicationsService.createGalleryItem(input);
-        setNotice('Gallery item added.');
+        toast({ title: 'Gallery item added.', variant: 'success' });
       }
       resetForm();
       await load();
@@ -146,7 +158,7 @@ export default function AdminGalleryPage() {
       await communicationsService.deleteGalleryItem(id);
       setConfirmDeleteId(null);
       if (editing?.id === id) resetForm();
-      setNotice('Gallery item deleted.');
+      toast({ title: 'Gallery item deleted.', variant: 'success' });
       await load();
     } catch (err) {
       setLoadError(parseApiError(err, 'Could not delete the gallery item.').message);
@@ -162,7 +174,6 @@ export default function AdminGalleryPage() {
           title="Gallery"
           subtitle="Photos and videos shown on the public website; featured items are highlighted."
         />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {loadError && (
           <Alert variant="error">
             {loadError}{' '}
@@ -171,6 +182,15 @@ export default function AdminGalleryPage() {
             </button>
           </Alert>
         )}
+
+        <SearchBar
+          value={search}
+          onSearch={(term) => {
+            setSearch(term);
+            setPage(1);
+          }}
+          placeholder="Search gallery"
+        />
 
         <Card>
           <CardHeader>
@@ -367,6 +387,15 @@ export default function AdminGalleryPage() {
                 ))}
               </div>
             )}
+            <div className="mt-4">
+              <Pager
+                page={page}
+                lastPage={lastPage}
+                total={total}
+                onPageChange={setPage}
+                itemLabel="gallery items"
+              />
+            </div>
           </CardContent>
         </Card>
       </div>

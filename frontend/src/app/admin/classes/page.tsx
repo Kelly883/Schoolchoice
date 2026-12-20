@@ -13,7 +13,9 @@ import {
   CardTitle,
   EmptyState,
   Input,
+  SearchBar,
   Select,
+  useToast,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
 import {
@@ -25,19 +27,20 @@ import {
   type Term,
 } from '@/lib/api/people';
 import { ErrorState, LoadingState } from '@/features/payments/ui';
+import { PromotionPanel } from '@/features/admin-wave2/panels';
 
 function classLabel(c: SchoolClass): string {
   return c.section ? `${c.name} ${c.section}` : c.name;
 }
 
 export default function AdminClassesPage() {
+  const { toast } = useToast();
   const [classes, setClasses] = useState<SchoolClass[] | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [sessions, setSessions] = useState<AcademicSession[]>([]);
   const [terms, setTerms] = useState<Term[]>([]);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
 
   const load = useCallback(async () => {
@@ -67,15 +70,28 @@ export default function AdminClassesPage() {
     void run();
   }, [load]);
 
-  async function run(action: () => Promise<void>, successMessage: string) {
+  /**
+   * Runs a mutation, toasts success and reloads. Returns per-field
+   * 422 errors (when the API sent them) so the calling form can show
+   * them inline; other failures surface as the page action error.
+   */
+  async function run(
+    action: () => Promise<void>,
+    successMessage: string
+  ): Promise<Record<string, string> | null> {
     setActionError('');
-    setNotice('');
     try {
       await action();
-      setNotice(successMessage);
+      toast({ title: successMessage, variant: 'success' });
       await load();
+      return null;
     } catch (err) {
-      setActionError(parseApiError(err, 'Something went wrong.').message);
+      const parsed = parseApiError(err, 'Something went wrong.');
+      if (Object.keys(parsed.fieldErrors).length > 0) {
+        return parsed.fieldErrors;
+      }
+      setActionError(parsed.message);
+      return null;
     }
   }
 
@@ -86,7 +102,6 @@ export default function AdminClassesPage() {
           title="Classes & structure"
           subtitle="Classes, subjects, academic sessions and terms."
         />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {actionError && <Alert variant="error">{actionError}</Alert>}
 
         {classes === null ? (
@@ -109,6 +124,7 @@ export default function AdminClassesPage() {
               sessions={sessions}
               run={run}
             />
+            <PromotionPanel classes={classes} onDone={() => void load()} />
             <SubjectsSection
               subjects={subjects}
               classes={classes}
@@ -123,7 +139,10 @@ export default function AdminClassesPage() {
   );
 }
 
-type RunFn = (action: () => Promise<void>, successMessage: string) => Promise<void>;
+type RunFn = (
+  action: () => Promise<void>,
+  successMessage: string
+) => Promise<Record<string, string> | null>;
 
 // ---------------------------------------------------------------------------
 
@@ -141,6 +160,16 @@ function ClassesSection({
   const [form, setForm] = useState({ name: '', section: '', teacher_id: '', academic_session_id: '' });
   const [editingId, setEditingId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState('');
+  const visibleClasses = classes.filter((c) => {
+    const term = search.trim().toLowerCase();
+    if (!term) return true;
+    return [classLabel(c), c.teacher?.name ?? '', c.academic_session?.name ?? '']
+      .join(' ')
+      .toLowerCase()
+      .includes(term);
+  });
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -152,7 +181,8 @@ function ClassesSection({
         ? Number(form.academic_session_id)
         : null,
     };
-    await run(async () => {
+    setFieldErrors({});
+    const errors = await run(async () => {
       if (editingId) {
         await peopleService.updateClass(editingId, payload);
       } else {
@@ -161,6 +191,7 @@ function ClassesSection({
       setForm({ name: '', section: '', teacher_id: '', academic_session_id: '' });
       setEditingId(null);
     }, editingId ? 'Class updated.' : 'Class created.');
+    if (errors) setFieldErrors(errors);
   }
 
   return (
@@ -173,6 +204,7 @@ function ClassesSection({
           <Input
             label="Class name"
             name="class_name"
+            error={fieldErrors.name}
             required
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -180,12 +212,14 @@ function ClassesSection({
           <Input
             label="Section"
             name="class_section"
+            error={fieldErrors.section}
             value={form.section}
             onChange={(e) => setForm({ ...form, section: e.target.value })}
           />
           <Select
             label="Form teacher"
             name="class_teacher"
+            error={fieldErrors.teacher_id}
             value={form.teacher_id}
             placeholder="No form teacher"
             options={teachers.map((t) => ({
@@ -197,6 +231,7 @@ function ClassesSection({
           <Select
             label="Academic session"
             name="class_session"
+            error={fieldErrors.academic_session_id}
             value={form.academic_session_id}
             placeholder="No session"
             options={sessions.map((s) => ({ value: String(s.id), label: s.name }))}
@@ -219,8 +254,17 @@ function ClassesSection({
           </div>
         </form>
 
-        {classes.length === 0 ? (
-          <EmptyState title="No classes yet" description="Add the first class above." />
+        <SearchBar
+          value={search}
+          onSearch={setSearch}
+          placeholder="Search classes by name, teacher or session"
+          label="Search classes"
+        />
+        {visibleClasses.length === 0 ? (
+          <EmptyState
+            title={search ? 'No classes match your search' : 'No classes yet'}
+            description={search ? 'Try a different search.' : 'Add the first class above.'}
+          />
         ) : (
           <div className="table-wrapper">
             <table className="table">
@@ -234,7 +278,7 @@ function ClassesSection({
                 </tr>
               </thead>
               <tbody>
-                {classes.map((c) => (
+                {visibleClasses.map((c) => (
                   <tr key={c.id}>
                     <td>{classLabel(c)}</td>
                     <td>{c.teacher?.name ?? '—'}</td>
@@ -311,6 +355,21 @@ function SubjectsSection({
   const [form, setForm] = useState({ name: '', code: '', class_id: '', teacher_id: '' });
   const [editingId, setEditingId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState('');
+  const visibleSubjects = subjects.filter((subject) => {
+    const term = search.trim().toLowerCase();
+    if (!term) return true;
+    return [
+      subject.name,
+      subject.code ?? '',
+      subject.class ? classLabel(subject.class) : '',
+      subject.teacher?.name ?? '',
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(term);
+  });
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -320,7 +379,8 @@ function SubjectsSection({
       class_id: form.class_id ? Number(form.class_id) : null,
       teacher_id: form.teacher_id ? Number(form.teacher_id) : null,
     };
-    await run(async () => {
+    setFieldErrors({});
+    const errors = await run(async () => {
       if (editingId) {
         await peopleService.updateSubject(editingId, payload);
       } else {
@@ -329,6 +389,7 @@ function SubjectsSection({
       setForm({ name: '', code: '', class_id: '', teacher_id: '' });
       setEditingId(null);
     }, editingId ? 'Subject updated.' : 'Subject created.');
+    if (errors) setFieldErrors(errors);
   }
 
   return (
@@ -341,6 +402,7 @@ function SubjectsSection({
           <Input
             label="Subject name"
             name="subject_name"
+            error={fieldErrors.name}
             required
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -348,12 +410,14 @@ function SubjectsSection({
           <Input
             label="Code"
             name="subject_code"
+            error={fieldErrors.code}
             value={form.code}
             onChange={(e) => setForm({ ...form, code: e.target.value })}
           />
           <Select
             label="Class"
             name="subject_class"
+            error={fieldErrors.class_id}
             value={form.class_id}
             placeholder="All classes"
             options={classes.map((c) => ({ value: String(c.id), label: classLabel(c) }))}
@@ -362,6 +426,7 @@ function SubjectsSection({
           <Select
             label="Teacher"
             name="subject_teacher"
+            error={fieldErrors.teacher_id}
             value={form.teacher_id}
             placeholder="No teacher"
             options={teachers.map((t) => ({
@@ -387,8 +452,17 @@ function SubjectsSection({
           </div>
         </form>
 
-        {subjects.length === 0 ? (
-          <EmptyState title="No subjects yet" description="Add the first subject above." />
+        <SearchBar
+          value={search}
+          onSearch={setSearch}
+          placeholder="Search subjects by name, code, class or teacher"
+          label="Search subjects"
+        />
+        {visibleSubjects.length === 0 ? (
+          <EmptyState
+            title={search ? 'No subjects match your search' : 'No subjects yet'}
+            description={search ? 'Try a different search.' : 'Add the first subject above.'}
+          />
         ) : (
           <div className="table-wrapper">
             <table className="table">
@@ -402,7 +476,7 @@ function SubjectsSection({
                 </tr>
               </thead>
               <tbody>
-                {subjects.map((s) => (
+                {visibleSubjects.map((s) => (
                   <tr key={s.id}>
                     <td>{s.name}</td>
                     <td>{s.code ?? '—'}</td>
@@ -486,10 +560,13 @@ function SessionsTermsSection({
     is_current: false,
   });
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [sessionFieldErrors, setSessionFieldErrors] = useState<Record<string, string>>({});
+  const [termFieldErrors, setTermFieldErrors] = useState<Record<string, string>>({});
 
   async function handleSessionSubmit(event: FormEvent) {
     event.preventDefault();
-    await run(async () => {
+    setSessionFieldErrors({});
+    const errors = await run(async () => {
       await peopleService.createSession({
         name: sessionForm.name.trim(),
         start_date: sessionForm.start_date,
@@ -498,11 +575,13 @@ function SessionsTermsSection({
       });
       setSessionForm({ name: '', start_date: '', end_date: '', is_current: false });
     }, 'Academic session created.');
+    if (errors) setSessionFieldErrors(errors);
   }
 
   async function handleTermSubmit(event: FormEvent) {
     event.preventDefault();
-    await run(async () => {
+    setTermFieldErrors({});
+    const errors = await run(async () => {
       await peopleService.createTerm({
         academic_session_id: Number(termForm.academic_session_id),
         name: termForm.name.trim(),
@@ -518,6 +597,7 @@ function SessionsTermsSection({
         is_current: false,
       });
     }, 'Term created.');
+    if (errors) setTermFieldErrors(errors);
   }
 
   return (
@@ -535,6 +615,7 @@ function SessionsTermsSection({
           <Input
             label="Session name (e.g. 2026/2027)"
             name="session_name"
+            error={sessionFieldErrors.name}
             required
             value={sessionForm.name}
             onChange={(e) => setSessionForm({ ...sessionForm, name: e.target.value })}
@@ -542,6 +623,7 @@ function SessionsTermsSection({
           <Input
             label="Start date"
             name="session_start"
+            error={sessionFieldErrors.start_date}
             type="date"
             required
             value={sessionForm.start_date}
@@ -550,6 +632,7 @@ function SessionsTermsSection({
           <Input
             label="End date"
             name="session_end"
+            error={sessionFieldErrors.end_date}
             type="date"
             required
             value={sessionForm.end_date}
@@ -647,6 +730,7 @@ function SessionsTermsSection({
           <Select
             label="Session"
             name="term_session"
+            error={termFieldErrors.academic_session_id}
             required
             value={termForm.academic_session_id}
             placeholder="Select session"
@@ -656,6 +740,7 @@ function SessionsTermsSection({
           <Input
             label="Term name"
             name="term_name"
+            error={termFieldErrors.name}
             required
             value={termForm.name}
             onChange={(e) => setTermForm({ ...termForm, name: e.target.value })}
@@ -663,6 +748,7 @@ function SessionsTermsSection({
           <Input
             label="Start date"
             name="term_start"
+            error={termFieldErrors.start_date}
             type="date"
             required
             value={termForm.start_date}
@@ -671,6 +757,7 @@ function SessionsTermsSection({
           <Input
             label="End date"
             name="term_end"
+            error={termFieldErrors.end_date}
             type="date"
             required
             value={termForm.end_date}

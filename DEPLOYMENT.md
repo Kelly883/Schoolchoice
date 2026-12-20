@@ -167,7 +167,7 @@ compose root `.env`), never in git or the image.
 | `PAYSTACK_PAYMENT_URL` / `FLUTTERWAVE_PAYMENT_URL` | no | Defaults are the live API bases; only override for testing |
 | `REFUNDS_ENABLED` | no | **Default `false` — refunds are gated off.** While off, refund creation (parent + admin), approval, and retry/issuance are refused server-side (403) and the UI hides those entry points; webhooks, refresh, reject, mismatch/reconciliation resolution, system-created excess-refund records, and read-only refund views keep working. Set `true` only after the §7 enablement checklist passes |
 | `FILESYSTEM_DISK` | yes | `local`. Private documents use the local `private` disk (`storage/app/private`) |
-| `AWS_*` | no | Only if/when storage moves to S3 (see §10; needs a code change for the private disk) |
+| `AWS_*` | no | Only if/when storage moves to S3 (see §10; set PRIVATE_DISK_DRIVER/PUBLIC_DISK_DRIVER=s3) |
 | `PORT` | platform | Injected by Render; 8080 in compose. nginx listens on it |
 | `PHP_FPM_MAX_CHILDREN` (+ `PHP_FPM_START_SERVERS`/`MIN_SPARE`/`MAX_SPARE`) | no | php-fpm pool sizing, defaults 20/4/2/6 in the image. Keep min_spare ≤ start ≤ max_spare ≤ max_children; each child can use up to the php.ini memory limit |
 | `IMAGE_TAG` | compose | Immutable image tag (git SHA/date) for deploys you may roll back to; unset = `:latest` (local only) |
@@ -648,17 +648,35 @@ deploy; compose: previous `IMAGE_TAG` + `docker compose up -d`).
 Migrations are **not** automatically reversed: only roll back across
 a migration if its `down()` is safe for live data, otherwise fix
 forward. Take a backup immediately before any deploy that includes
-migrations over real data.
+migrations over real data. Procedure: (1) announce maintenance,
+(2) backup current state, (3) redeploy previous image, (4) if the
+bad deploy migrated, decide fix-forward vs restore-from-backup
+(restore loses data written since the backup — owner decision),
+(5) run §11 smoke, (6) watch health/logs 15 min.
+
+### Admin account recovery
+
+If every super-admin is locked out: on the backend host/shell set
+`ADMIN_RECOVERY_PASSWORD` (strong, temporary) in the environment,
+run `php artisan admin:recover admin@school.example`, confirm,
+then **remove the env var** and rotate the password after login.
+The command creates or resets that super-admin, revokes all its
+sessions and reset/verify tokens, and audit-logs `admin.recovered`.
+Password is read only from env, never a CLI argument.
 
 ## 10. Scaling notes
 
-- **Backend > 1 instance** requires shared storage first: the private
-  and public disks are local (`storage/app/...`). Moving to
-  S3-compatible object storage (S3/R2/Spaces) needs a small code change
-  to point the `private`/`public` disks at the `s3` driver plus
-  `AWS_*` env — not done yet, do not just flip `FILESYSTEM_DISK` and
-  assume private documents followed. Until then: one backend instance
-  with a disk/volume.
+- **Backend > 1 instance** requires shared storage first. The S3 switch
+  is implemented: set `PRIVATE_DISK_DRIVER=s3` and/or
+  `PUBLIC_DISK_DRIVER=s3` with `AWS_*` (bucket, region, endpoint for
+  R2/Spaces/MinIO); private files land under the `private/` prefix
+  (visibility private, served only via authenticated downloads),
+  public under `public/`. **Before flipping drivers on an existing
+  deployment, copy existing `storage/app/private/*` and
+  `storage/app/public/*` into the bucket under those prefixes** and
+  verify an authenticated document download + a public image, or
+  existing files will 404. Until then: one backend instance with a
+  disk/volume. Not yet exercised against a real bucket.
 - **Worker** scales horizontally once jobs don't touch local files;
   keep exactly **one scheduler**.
 - **Redis** already carries cache/queue/sessions, and the rate
@@ -689,7 +707,20 @@ to `RENDER_GIT_COMMIT`, then `dev`).
 
 ## 10.5 Monitoring & alerting
 
-Nothing here is live until the owner wires it — these are the
+Built-in hooks (all OFF by default, config-gated): set
+`MONITORING_ENABLED=true` + `MONITORING_WEBHOOK_URL` (optional
+`MONITORING_WEBHOOK_SECRET` HMAC signing) and unexpected 5xx errors
+are reported — redacted (secrets/PII scrubbed), deduped, queued —
+to that webhook (point it at Sentry/Better Stack/a chat bridge).
+`MONITORING_CLIENT_ERRORS=true` + frontend
+`NEXT_PUBLIC_CLIENT_ERROR_REPORTING=true` enables throttled browser
+error reports to `POST /api/v1/client-errors`. Health payload
+reports `monitoring` configured booleans and `operations`
+(queue depth, failed jobs, scheduler heartbeat, disk free %).
+None of this is live until the owner sets the env and verifies a
+test alert arrives.
+
+External checks: nothing here is live until the owner wires it — these are the
 concrete checks to create in an external uptime monitor
 (UptimeRobot/Better Stack/Render notifications or equivalent) on
 day one; a check that only runs inside the thing it monitors is

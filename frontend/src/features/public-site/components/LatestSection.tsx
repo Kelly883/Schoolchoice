@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { CmsImage } from '@/components/shared/CmsImage';
 import {
   formatPublicDate,
   formatPublicDateTime,
@@ -33,7 +34,18 @@ export function LatestSection({
               <h3 className="text-2xl font-semibold text-neutral-900 mb-6">School News</h3>
               <ul className="space-y-4">
                 {news.slice(0, 3).map((article) => (
-                  <li key={article.id} className="card card-padded">
+                  <li key={article.id} className="card overflow-hidden">
+                    {article.featured_image && (
+                      <CmsImage
+                        src={article.featured_image}
+                        alt={article.title}
+                        width={800}
+                        height={450}
+                        sizes="(max-width: 768px) 100vw, 50vw"
+                        className="w-full h-40 object-cover"
+                      />
+                    )}
+                    <div className="card-padded">
                     <Link href={`/news/${article.slug}`} className="text-lg font-semibold text-neutral-900 hover:text-primary-600">
                       {article.title}
                     </Link>
@@ -47,6 +59,7 @@ export function LatestSection({
                     {article.excerpt && (
                       <p className="text-neutral-600 mt-2">{article.excerpt}</p>
                     )}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -60,7 +73,18 @@ export function LatestSection({
               <h3 className="text-2xl font-semibold text-neutral-900 mb-6">Upcoming Events</h3>
               <ul className="space-y-4">
                 {events.slice(0, 3).map((event) => (
-                  <li key={event.id} className="card card-padded">
+                  <li key={event.id} className="card overflow-hidden">
+                    {event.image_url && (
+                      <CmsImage
+                        src={event.image_url}
+                        alt={event.title}
+                        width={800}
+                        height={450}
+                        sizes="(max-width: 768px) 100vw, 50vw"
+                        className="w-full h-40 object-cover"
+                      />
+                    )}
+                    <div className="card-padded">
                     <p className="text-lg font-semibold text-neutral-900">{event.title}</p>
                     <p className="text-sm text-neutral-500 mt-1">
                       <time dateTime={event.event_date}>
@@ -71,12 +95,18 @@ export function LatestSection({
                     {event.description && (
                       <p className="text-neutral-600 mt-2">{event.description}</p>
                     )}
+                    </div>
                   </li>
                 ))}
               </ul>
-              <Link href="/events" className="inline-block mt-4 text-primary-600 hover:underline text-sm font-medium">
-                All upcoming events →
-              </Link>
+              <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
+                <Link href="/events" className="text-primary-600 hover:underline text-sm font-medium">
+                  All upcoming events →
+                </Link>
+                <Link href="/calendar" className="text-primary-600 hover:underline text-sm font-medium">
+                  School calendar →
+                </Link>
+              </div>
             </div>
           )}
         </div>

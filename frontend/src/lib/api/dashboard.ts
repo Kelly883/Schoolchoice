@@ -5,6 +5,17 @@ export interface AdminDashboard {
   active_students: number;
   total_teachers: number;
   pending_applications: number;
+  /** Unread contact-form enquiries; absent on older backends. */
+  new_enquiries?: number;
+  /** Wave-2 metrics; each absent on older backends, shown only when present. */
+  pending_tours?: number;
+  unread_messages?: number;
+  upcoming_events_count?: number;
+  applications_in_queue?: number;
+  /** Decimal strings (or numbers) from the API. */
+  outstanding_school_fees?: string | number;
+  outstanding_application_fees?: string | number;
+  active_teachers?: number;
   /** Decimal strings from the API, e.g. "60000.00". */
   fees_collected: string;
   outstanding_fees: string;

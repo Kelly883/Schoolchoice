@@ -8,6 +8,8 @@ import {
   Card,
   CardContent,
   EmptyState,
+  Pager,
+  SearchBar,
   Select,
   Spinner,
 } from '@/components/ui';
@@ -26,16 +28,28 @@ export default function AdminAssignmentsPage() {
   const [items, setItems] = useState<Assignment[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState<number | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setItems(await assignmentsService.adminList());
+      const result = await assignmentsService.adminListPage({
+        search: search || undefined,
+        status: statusFilter || undefined,
+        page,
+        per_page: 20,
+      });
+      setItems(result.items);
+      setLastPage(result.lastPage);
+      setTotal(result.total);
       setLoadError('');
     } catch (err) {
       setItems(null);
       setLoadError(parseApiError(err, 'Could not load assignments.').message);
     }
-  }, []);
+  }, [search, statusFilter, page]);
 
   useEffect(() => {
     const run = async () => {
@@ -68,6 +82,15 @@ export default function AdminAssignmentsPage() {
           </Alert>
         )}
 
+        <SearchBar
+          value={search}
+          onSearch={(term) => {
+            setSearch(term);
+            setPage(1);
+          }}
+          placeholder="Search by title, class, subject or teacher"
+        />
+
         {items === null && !loadError ? (
           <div className="flex items-center gap-3 py-6">
             <Spinner /> <span>Loading assignments…</span>
@@ -76,7 +99,7 @@ export default function AdminAssignmentsPage() {
           <Card>
             <CardContent>
               <EmptyState
-                title="No assignments yet"
+                title={search ? "No assignments match your search" : "No assignments yet"}
                 description="Assignments set by teachers will appear here."
               />
             </CardContent>
@@ -90,7 +113,7 @@ export default function AdminAssignmentsPage() {
                     label="Status"
                     name="status"
                     value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
+                    onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
                     options={statuses.map((status) => ({
                       value: status,
                       label:
@@ -151,6 +174,13 @@ export default function AdminAssignmentsPage() {
                 )}
               </CardContent>
             </Card>
+            <Pager
+              page={page}
+              lastPage={lastPage}
+              total={total}
+              onPageChange={setPage}
+              itemLabel="assignments"
+            />
           </>
         ) : null}
       </div>

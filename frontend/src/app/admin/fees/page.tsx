@@ -14,6 +14,7 @@ import {
   Input,
   Select,
   Textarea,
+  useToast,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
 import { paymentsService } from '@/lib/api/payments';
@@ -27,6 +28,7 @@ import {
   studentName,
 } from '@/features/payments/ui';
 import type { FeeStructure, Invoice } from '@/types';
+import { BulkInvoicePanel } from '@/features/admin-wave2/panels';
 
 const PAGE_SIZE = 20;
 
@@ -47,6 +49,7 @@ const emptyFeeForm: FeeStructureForm = {
 };
 
 export default function AdminFeesPage() {
+  const { toast } = useToast();
   // Fee structures
   const [feeStructures, setFeeStructures] = useState<FeeStructure[] | null>(null);
   const [feeError, setFeeError] = useState('');
@@ -55,7 +58,6 @@ export default function AdminFeesPage() {
   const [feeFormError, setFeeFormError] = useState('');
   const [feeFieldErrors, setFeeFieldErrors] = useState<Record<string, string>>({});
   const [feeSaving, setFeeSaving] = useState(false);
-  const [feeNotice, setFeeNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState('');
@@ -84,7 +86,6 @@ export default function AdminFeesPage() {
     Record<string, string>
   >({});
   const [invoiceSaving, setInvoiceSaving] = useState(false);
-  const [invoiceNotice, setInvoiceNotice] = useState('');
 
   const loadFeeStructures = useCallback(async () => {
     try {
@@ -141,7 +142,6 @@ export default function AdminFeesPage() {
     });
     setFeeFormError('');
     setFeeFieldErrors({});
-    setFeeNotice('');
   };
 
   const cancelEdit = () => {
@@ -155,7 +155,6 @@ export default function AdminFeesPage() {
     e.preventDefault();
     setFeeFormError('');
     setFeeFieldErrors({});
-    setFeeNotice('');
 
     const amount = Number(feeForm.amount);
     if (!feeForm.name.trim()) {
@@ -178,10 +177,10 @@ export default function AdminFeesPage() {
       };
       if (editingId !== null) {
         await paymentsService.updateFeeStructure(editingId, input);
-        setFeeNotice('Fee structure updated.');
+        toast({ title: 'Fee structure updated.', variant: 'success' });
       } else {
         await paymentsService.createFeeStructure(input);
-        setFeeNotice('Fee structure created.');
+        toast({ title: 'Fee structure created.', variant: 'success' });
       }
       cancelEdit();
       setFeeError('');
@@ -198,12 +197,11 @@ export default function AdminFeesPage() {
   const handleDelete = async (fee: FeeStructure) => {
     setDeletingId(fee.id);
     setDeleteError('');
-    setFeeNotice('');
     try {
       await paymentsService.deleteFeeStructure(fee.id);
       setConfirmDeleteId(null);
       if (editingId === fee.id) cancelEdit();
-      setFeeNotice(`Fee structure “${fee.name}” deleted.`);
+      toast({ title: `Fee structure “${fee.name}” deleted.`, variant: 'success' });
       setFeeError('');
       await loadFeeStructures();
     } catch (err) {
@@ -220,7 +218,6 @@ export default function AdminFeesPage() {
     e.preventDefault();
     setInvoiceFormError('');
     setInvoiceFieldErrors({});
-    setInvoiceNotice('');
 
     const studentId = Number(invoiceForm.student_id);
     if (!Number.isInteger(studentId) || studentId <= 0) {
@@ -257,9 +254,7 @@ export default function AdminFeesPage() {
         ...(amount !== undefined ? { amount } : {}),
         ...(invoiceForm.due_date ? { due_date: invoiceForm.due_date } : {}),
       });
-      setInvoiceNotice(
-        `Invoice #${created.id} created for ${studentName(created)} — ${formatMoney(created.amount)}, balance ${formatMoney(created.balance)}.`
-      );
+      toast({ title: `Invoice #${created.id} created for ${studentName(created)} — ${formatMoney(created.amount)}, balance ${formatMoney(created.balance)}.`, variant: 'success' });
       setInvoiceForm({
         student_id: '',
         fee_structure_id: '',
@@ -307,11 +302,6 @@ export default function AdminFeesPage() {
             <CardTitle>Fee structures</CardTitle>
           </CardHeader>
           <CardContent>
-            {feeNotice && (
-              <Alert variant="success" className="mb-4">
-                {feeNotice}
-              </Alert>
-            )}
             {deleteError && (
               <Alert variant="error" className="mb-4">
                 {deleteError}
@@ -492,11 +482,6 @@ export default function AdminFeesPage() {
             <CardTitle>Create invoice</CardTitle>
           </CardHeader>
           <CardContent>
-            {invoiceNotice && (
-              <Alert variant="success" className="mb-4">
-                {invoiceNotice}
-              </Alert>
-            )}
             <form onSubmit={handleInvoiceSubmit} className="space-y-4">
               {invoiceFormError && <Alert variant="error">{invoiceFormError}</Alert>}
               <div className="grid gap-4 sm:grid-cols-2">
@@ -566,7 +551,16 @@ export default function AdminFeesPage() {
         </Card>
 
         {/* Invoices */}
-        <Card>
+                <BulkInvoicePanel
+          feeStructures={feeStructures ?? []}
+          onDone={() => {
+            setInvoiceLoading(true);
+            void loadInvoices(1, statusFilter, appliedStudentFilter);
+            void loadFeeStructures();
+          }}
+        />
+
+<Card>
           <CardHeader>
             <CardTitle>Invoices</CardTitle>
           </CardHeader>

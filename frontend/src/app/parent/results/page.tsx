@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { ParentLayout } from '@/components/layout';
 import { PageHeader } from '@/components/shared/PageHeader';
 import {
@@ -75,6 +76,14 @@ export default function ParentResultsPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                <p>
+                  <Link
+                    href={`/parent/children/${student.id}/report-card`}
+                    className="btn-outline btn-sm inline-flex"
+                  >
+                    View printable report card
+                  </Link>
+                </p>
                 {results.length === 0 ? (
                   <EmptyState
                     title="No published results yet"

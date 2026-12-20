@@ -4,6 +4,7 @@ namespace App\Features\StudentPortal\Controllers;
 
 use App\Features\Assignments\Services\AssignmentSupport;
 use App\Features\Documents\Services\StorageQuota;
+use App\Features\Results\Services\ReportCardService;
 use App\Features\Auth\Controllers\AuthController;
 use App\Features\Students\Services\PeoplePresenter;
 use App\Http\Controllers\Controller;
@@ -235,6 +236,28 @@ class StudentPortalController extends Controller
                 'results' => $results
                     ->map(fn (Result $r) => PeoplePresenter::result($r))->values(),
             ],
+        ]);
+    }
+
+    /** GET student/report-card (?term_id=&session_id=) — own published results. */
+    public function reportCard(Request $request, ReportCardService $reportCards): JsonResponse
+    {
+        [$student, $error] = $this->guard($request);
+        if ($error) {
+            return $error;
+        }
+        $validated = $request->validate([
+            'term_id' => 'nullable|integer|exists:terms,id',
+            'session_id' => 'nullable|integer|exists:academic_sessions,id',
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => $reportCards->build(
+                $student,
+                isset($validated['term_id']) ? (int) $validated['term_id'] : null,
+                isset($validated['session_id']) ? (int) $validated['session_id'] : null,
+            ),
         ]);
     }
 

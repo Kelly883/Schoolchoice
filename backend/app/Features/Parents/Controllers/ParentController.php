@@ -3,6 +3,7 @@
 namespace App\Features\Parents\Controllers;
 
 use App\Features\Payments\Services\PaymentPresenter;
+use App\Features\Results\Services\ReportCardService;
 use App\Features\Students\Services\PeoplePresenter;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
@@ -73,5 +74,35 @@ class ParentController extends Controller
             ->published()->count();
 
         return response()->json(['success' => true, 'data' => $data]);
+    }
+
+    /**
+     * GET parent/children/{id}/report-card (?term_id=&session_id=)
+     * Printable report-card data for an own child; another family's
+     * child is a 404. Published results only.
+     */
+    public function reportCard(Request $request, int $id, ReportCardService $reportCards): JsonResponse
+    {
+        $validated = $request->validate([
+            'term_id' => 'nullable|integer|exists:terms,id',
+            'session_id' => 'nullable|integer|exists:academic_sessions,id',
+        ]);
+
+        $child = $request->user()->parentProfile?->children()->find($id);
+        if (!$child) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Child not found.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $reportCards->build(
+                $child,
+                isset($validated['term_id']) ? (int) $validated['term_id'] : null,
+                isset($validated['session_id']) ? (int) $validated['session_id'] : null,
+            ),
+        ]);
     }
 }

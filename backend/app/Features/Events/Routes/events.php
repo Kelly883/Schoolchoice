@@ -5,12 +5,16 @@ use App\Features\Events\Controllers\EventController;
 use App\Features\Events\Controllers\EventsController;
 
 // Public reads (unchanged contract).
-Route::prefix('events')->group(function () {
+Route::prefix('events')->middleware('public-cache')->group(function () {
     Route::get('/', [EventsController::class, 'index'])->name('events.index');
     // Declared before {id} so "featured" is never captured as an id.
     Route::get('/featured', [EventsController::class, 'featured'])->name('events.featured');
     Route::get('/{id}', [EventsController::class, 'show'])->whereNumber('id')->name('events.show');
 });
+
+// Public school calendar: published events + term/session dates.
+Route::get('calendar', [EventController::class, 'publicCalendar'])
+    ->middleware('public-cache');
 
 // Admin CRUD feeding the public endpoints above.
 Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])->group(function () {

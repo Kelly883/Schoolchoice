@@ -347,9 +347,21 @@ export const peopleService = {
     return remove(`/admin/teachers/${id}`);
   },
 
-  // Classes & subjects (plain arrays, not paginated)
-  async listClasses(): Promise<SchoolClass[]> {
-    return (await getList<SchoolClass>('/admin/classes')).items;
+  // Classes & subjects (search/page/per_page supported; plain-array
+  // responses from older backends normalise to a single page)
+  async listClasses(params?: {
+    search?: string;
+    page?: number;
+    per_page?: number;
+  }): Promise<SchoolClass[]> {
+    return (await getList<SchoolClass>('/admin/classes', params)).items;
+  },
+  listClassesPage(params?: {
+    search?: string;
+    page?: number;
+    per_page?: number;
+  }): Promise<PaginatedList<SchoolClass>> {
+    return getList('/admin/classes', params);
   },
   createClass(input: ClassInput): Promise<SchoolClass> {
     return send('post', '/admin/classes', input);
@@ -364,8 +376,19 @@ export const peopleService = {
     class_id?: number;
     teacher_id?: number;
     search?: string;
+    page?: number;
+    per_page?: number;
   }): Promise<Subject[]> {
     return (await getList<Subject>('/admin/subjects', params)).items;
+  },
+  listSubjectsPage(params?: {
+    class_id?: number;
+    teacher_id?: number;
+    search?: string;
+    page?: number;
+    per_page?: number;
+  }): Promise<PaginatedList<Subject>> {
+    return getList('/admin/subjects', params);
   },
   createSubject(input: SubjectInput): Promise<Subject> {
     return send('post', '/admin/subjects', input);
@@ -451,6 +474,8 @@ export const peopleService = {
     search?: string;
     role?: string;
     status?: string;
+    page?: number;
+    per_page?: number;
   }): Promise<Officer[]> {
     return (await getList<Officer>('/admin/officers', params)).items;
   },

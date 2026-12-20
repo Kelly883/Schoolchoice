@@ -11,6 +11,7 @@ const navigation = [
   { name: 'Facilities', href: '/facilities' },
   { name: 'News', href: '/news' },
   { name: 'Events', href: '/events' },
+  { name: 'Calendar', href: '/calendar' },
   { name: 'Contact', href: '/contact' },
 ];
 
@@ -26,19 +27,19 @@ export function PublicHeader({ schoolName }: { schoolName: string }) {
             <div className="w-10 h-10 bg-primary-600 rounded-lg flex items-center justify-center">
               <span className="text-white font-bold text-lg" aria-hidden="true">{schoolName.charAt(0).toUpperCase()}</span>
             </div>
-            <div className="hidden sm:block">
-              <span className="font-display font-bold text-xl text-neutral-900">{schoolName}</span>
+            <div className="hidden sm:block min-w-0">
+              <span className="block truncate font-display font-bold text-xl text-neutral-900">{schoolName}</span>
               <span className="block text-xs text-neutral-500 -mt-1">Excellence in Education</span>
             </div>
           </Link>
 
           {/* Desktop navigation */}
-          <div className="hidden lg:flex items-center gap-6">
+          <div className="hidden xl:flex items-center gap-4 flex-nowrap">
             {navigation.map((item) => (
               <Link
                 key={item.name}
                 href={item.href}
-                className="nav-link text-sm"
+                className="nav-link text-sm whitespace-nowrap"
               >
                 {item.name}
               </Link>
@@ -46,8 +47,8 @@ export function PublicHeader({ schoolName }: { schoolName: string }) {
           </div>
 
           {/* Desktop CTA */}
-          <div className="hidden lg:flex items-center gap-3">
-            <Link href="/login" className="nav-link text-sm">
+          <div className="hidden xl:flex items-center gap-3">
+            <Link href="/login" className="nav-link text-sm whitespace-nowrap">
               Sign in
             </Link>
             <Link href="/admissions/apply" className="btn-primary btn-sm">
@@ -60,7 +61,7 @@ export function PublicHeader({ schoolName }: { schoolName: string }) {
 
           {/* Mobile menu button */}
           <button
-            className="lg:hidden p-2 text-neutral-600 hover:text-neutral-900"
+            className="xl:hidden p-2 text-neutral-600 hover:text-neutral-900"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label="Toggle menu"
             aria-expanded={mobileMenuOpen}
@@ -79,7 +80,7 @@ export function PublicHeader({ schoolName }: { schoolName: string }) {
 
         {/* Mobile menu */}
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-neutral-200 py-4">
+          <div className="xl:hidden border-t border-neutral-200 py-4">
             <div className="flex flex-col gap-2">
               {navigation.map((item) => (
                 <Link

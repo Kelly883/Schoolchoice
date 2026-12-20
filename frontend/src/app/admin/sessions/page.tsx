@@ -14,6 +14,7 @@ import {
   EmptyState,
   Input,
   Select,
+  useToast,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
 import {
@@ -38,10 +39,12 @@ const emptyTermForm = {
 };
 
 export default function AdminSessionsPage() {
+  const { toast } = useToast();
   const [sessions, setSessions] = useState<AcademicSession[] | null>(null);
   const [terms, setTerms] = useState<Term[]>([]);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [sessionFieldErrors, setSessionFieldErrors] = useState<Record<string, string>>({});
+  const [termFieldErrors, setTermFieldErrors] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState('');
   const [sessionForm, setSessionForm] = useState(emptySessionForm);
   const [editingSessionId, setEditingSessionId] = useState<number | null>(null);
@@ -73,16 +76,22 @@ export default function AdminSessionsPage() {
     void run();
   }, [load]);
 
-  async function run(action: () => Promise<void>, successMessage: string) {
+  async function run(
+    action: () => Promise<void>,
+    successMessage: string
+  ): Promise<Record<string, string> | null> {
     setActionError('');
-    setNotice('');
     try {
       await action();
-      setNotice(successMessage);
+      toast({ title: successMessage, variant: 'success' });
       await load();
+      return null;
     } catch (err) {
+      const parsed = parseApiError(err, 'Something went wrong.');
+      if (Object.keys(parsed.fieldErrors).length > 0) return parsed.fieldErrors;
       // Delete guards (current / in-use) surface here as the API's 422.
-      setActionError(parseApiError(err, 'Something went wrong.').message);
+      setActionError(parsed.message);
+      return null;
     }
   }
 
@@ -94,7 +103,8 @@ export default function AdminSessionsPage() {
       end_date: sessionForm.end_date,
       is_current: sessionForm.is_current,
     };
-    await run(async () => {
+    setSessionFieldErrors({});
+    const errors = await run(async () => {
       if (editingSessionId) {
         await peopleService.updateSession(editingSessionId, payload);
       } else {
@@ -103,6 +113,7 @@ export default function AdminSessionsPage() {
       setSessionForm(emptySessionForm);
       setEditingSessionId(null);
     }, editingSessionId ? 'Academic session updated.' : 'Academic session created.');
+    if (errors) setSessionFieldErrors(errors);
   }
 
   async function handleTermSubmit(event: FormEvent) {
@@ -114,7 +125,8 @@ export default function AdminSessionsPage() {
       end_date: termForm.end_date,
       is_current: termForm.is_current,
     };
-    await run(async () => {
+    setTermFieldErrors({});
+    const errors = await run(async () => {
       if (editingTermId) {
         await peopleService.updateTerm(editingTermId, payload);
       } else {
@@ -123,6 +135,7 @@ export default function AdminSessionsPage() {
       setTermForm(emptyTermForm);
       setEditingTermId(null);
     }, editingTermId ? 'Term updated.' : 'Term created.');
+    if (errors) setTermFieldErrors(errors);
   }
 
   const sessionName = (id: number) =>
@@ -135,7 +148,6 @@ export default function AdminSessionsPage() {
           title="Academic sessions & terms"
           subtitle="Exactly one session and one term can be current. The current session/term, and any session or term already in use, cannot be deleted."
         />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {actionError && <Alert variant="error">{actionError}</Alert>}
 
         {sessions === null ? (
@@ -164,6 +176,7 @@ export default function AdminSessionsPage() {
                   <Input
                     label="Session name (e.g. 2026/2027)"
                     name="session_name"
+                    error={sessionFieldErrors.name}
                     required
                     value={sessionForm.name}
                     onChange={(e) =>
@@ -173,6 +186,7 @@ export default function AdminSessionsPage() {
                   <Input
                     label="Start date"
                     name="session_start"
+                    error={sessionFieldErrors.start_date}
                     type="date"
                     required
                     value={sessionForm.start_date}
@@ -186,6 +200,7 @@ export default function AdminSessionsPage() {
                   <Input
                     label="End date"
                     name="session_end"
+                    error={sessionFieldErrors.end_date}
                     type="date"
                     required
                     value={sessionForm.end_date}
@@ -350,6 +365,7 @@ export default function AdminSessionsPage() {
                   <Select
                     label="Session"
                     name="term_session"
+                    error={termFieldErrors.academic_session_id}
                     required
                     value={termForm.academic_session_id}
                     placeholder="Select session"
@@ -367,6 +383,7 @@ export default function AdminSessionsPage() {
                   <Input
                     label="Term name"
                     name="term_name"
+                    error={termFieldErrors.name}
                     required
                     value={termForm.name}
                     onChange={(e) =>
@@ -376,6 +393,7 @@ export default function AdminSessionsPage() {
                   <Input
                     label="Start date"
                     name="term_start"
+                    error={termFieldErrors.start_date}
                     type="date"
                     required
                     value={termForm.start_date}
@@ -386,6 +404,7 @@ export default function AdminSessionsPage() {
                   <Input
                     label="End date"
                     name="term_end"
+                    error={termFieldErrors.end_date}
                     type="date"
                     required
                     value={termForm.end_date}

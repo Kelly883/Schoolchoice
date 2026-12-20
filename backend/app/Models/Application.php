@@ -39,6 +39,7 @@ class Application extends Model
         'reviewed_at',
         'decision',
         'decision_notes',
+        'decided_at',
         'tracking_token_hash',
         'enrolled_student_id',
         'enrolled_at',
@@ -52,6 +53,7 @@ class Application extends Model
         'child_dob' => 'date',
         'submitted_at' => 'datetime',
         'reviewed_at' => 'datetime',
+        'decided_at' => 'datetime',
         'enrolled_at' => 'datetime',
     ];
 

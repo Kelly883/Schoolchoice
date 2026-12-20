@@ -3,6 +3,7 @@
 namespace App\Features\Timetable\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\SchoolClass;
 use App\Models\Subject;
 use App\Models\Teacher;
@@ -28,14 +29,25 @@ class TimetableController extends Controller
             'class_id' => 'nullable|integer|exists:classes,id',
         ]);
 
-        $entries = TimetableEntry::with(['schoolClass', 'subject', 'teacher.user'])
+        $entriesQuery = TimetableEntry::with(['schoolClass', 'subject', 'teacher.user'])
             ->when($request->filled('class_id'), fn ($q) => $q->where('class_id', (int) $request->query('class_id')))
             ->orderBy('class_id')
             ->orderBy('day_of_week')
-            ->orderBy('start_time')
-            ->limit(1000)
-            ->get()
-            ->map(fn (TimetableEntry $entry) => $this->present($entry));
+            ->orderBy('start_time');
+        $search = ListQuery::searchTerm($request);
+        if ($search !== null) {
+            $like = '%' . addcslashes(strtolower($search), '%_\\') . '%';
+            $entriesQuery->where(function ($q) use ($like) {
+                $q->whereHas('subject', fn ($s) => $s->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like]))
+                    ->orWhereHas('schoolClass', fn ($c) => $c->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like]))
+                    ->orWhereHas('teacher.user', fn ($u) => $u->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like]))
+                    ->orWhereRaw("LOWER(COALESCE(room, '')) LIKE ? ESCAPE '\\'", [$like]);
+            });
+        }
+        // Legacy default: entries capped at 1000 as a plain array;
+        // ?per_page/?page paginates entries (reference lists unchanged).
+        $entries = ListQuery::run($entriesQuery, $request, 1000,
+            fn (TimetableEntry $entry) => $this->present($entry));
 
         return response()->json([
             'success' => true,
@@ -184,7 +196,8 @@ class TimetableController extends Controller
     }
 
     /**
-     * A class cannot have two lessons at overlapping times on the same day.
+     * A class cannot have two lessons at overlapping times on the same day,
+     * and a teacher cannot be double-booked across classes.
      */
     private function assertNoOverlap(array $validated, ?int $ignoreId = null): void
     {
@@ -199,6 +212,21 @@ class TimetableController extends Controller
             throw ValidationException::withMessages([
                 'start_time' => ['This class already has a lesson overlapping that time on the selected day.'],
             ]);
+        }
+
+        // A teacher cannot teach two classes at once either.
+        if (!empty($validated['teacher_id'])) {
+            $teacherOverlap = TimetableEntry::where('teacher_id', $validated['teacher_id'])
+                ->where('day_of_week', $validated['day_of_week'])
+                ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+                ->where('start_time', '<', $validated['end_time'] . ':00')
+                ->where('end_time', '>', $validated['start_time'] . ':00')
+                ->exists();
+            if ($teacherOverlap) {
+                throw ValidationException::withMessages([
+                    'teacher_id' => ['This teacher already has a lesson overlapping that time on the selected day.'],
+                ]);
+            }
         }
     }
 

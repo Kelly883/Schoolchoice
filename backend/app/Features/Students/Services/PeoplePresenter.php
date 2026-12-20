@@ -101,6 +101,7 @@ class PeoplePresenter
             'section' => $c->section,
             'teacher_id' => $c->teacher_id,
             'academic_session_id' => $c->academic_session_id,
+            'capacity' => $c->capacity !== null ? (int) $c->capacity : null,
         ];
 
         if ($c->students_count !== null) {

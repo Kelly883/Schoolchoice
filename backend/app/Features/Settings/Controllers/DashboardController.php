@@ -6,7 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Announcement;
 use App\Models\Application;
 use App\Models\Attendance;
+use App\Models\ContactMessage;
+use App\Models\Event;
 use App\Models\Invoice;
+use App\Models\Message;
+use App\Models\SchoolTour;
+use App\Models\Term;
 use App\Models\Payment;
 use App\Models\Result;
 use App\Models\Student;
@@ -30,6 +35,40 @@ class DashboardController extends Controller
 
         $outstanding = Invoice::whereIn('status', ['pending', 'partial'])
             ->sum(DB::raw('amount - COALESCE(paid_amount, 0)'));
+        // Split: school fees (student invoices) vs application fees.
+        $outstandingSchoolFees = Invoice::whereIn('status', ['pending', 'partial'])
+            ->where(fn ($q) => $q->whereNull('kind')->orWhere('kind', '!=', 'application_fee'))
+            ->sum(DB::raw('amount - COALESCE(paid_amount, 0)'));
+        $outstandingApplicationFees = Invoice::whereIn('status', ['pending', 'partial'])
+            ->where('kind', 'application_fee')
+            ->sum(DB::raw('amount - COALESCE(paid_amount, 0)'));
+
+        // Fees collected in the current term when a current term with
+        // dates exists; otherwise a clearly-labelled trailing-30-days
+        // figure (payments carry no term link of their own).
+        $currentTerm = Term::where('is_current', true)->first();
+        if ($currentTerm?->start_date && $currentTerm?->end_date) {
+            $feesCollectedCurrentTerm = Payment::where('status', 'successful')
+                ->whereBetween(DB::raw('COALESCE(paid_at, created_at)'), [
+                    $currentTerm->start_date->startOfDay(),
+                    $currentTerm->end_date->endOfDay(),
+                ])
+                ->sum('amount');
+            $feesCollected30d = null;
+        } else {
+            $feesCollectedCurrentTerm = null;
+            $feesCollected30d = Payment::where('status', 'successful')
+                ->where(DB::raw('COALESCE(paid_at, created_at)'), '>=', now()->subDays(30))
+                ->sum('amount');
+        }
+
+        // Admin inbox unread: messages addressed to any full admin
+        // that are still unread (parent -> school threads route to an
+        // admin recipient; that is the modelled admin inbox).
+        $adminIds = \App\Models\User::whereIn('role', ['super_admin', 'school_admin'])->pluck('id');
+        $unreadMessages = Message::whereIn('recipient_id', $adminIds)
+            ->whereNull('read_at')
+            ->count();
 
         $today = now()->toDateString();
         $attendanceToday = Attendance::whereDate('date', $today)
@@ -49,8 +88,30 @@ class DashboardController extends Controller
                 'active_students' => Student::where('status', 'active')->count(),
                 'total_teachers' => Teacher::count(),
                 'pending_applications' => Application::where('status', 'pending')->count(),
+                'applications_in_queue' => Application::whereIn('status', [
+                    'pending', 'under_review', 'exam_scheduled', 'interview_scheduled',
+                ])->count(),
+                'new_enquiries' => ContactMessage::where('status', 'new')->count(),
+                'pending_tours' => SchoolTour::where('status', 'pending')->count(),
+                'unread_messages' => $unreadMessages,
+                'upcoming_events_count' => Event::where('event_date', '>=', now())->count(),
+                'active_teachers' => Teacher::where('status', 'active')->count(),
                 'fees_collected' => $this->money($feesCollected),
+                // Exactly one of these two is non-null: current-term
+                // when a dated current term exists, else trailing 30d.
+                'fees_collected_current_term' => $feesCollectedCurrentTerm !== null
+                    ? $this->money($feesCollectedCurrentTerm) : null,
+                'fees_collected_30d' => $feesCollected30d !== null
+                    ? $this->money($feesCollected30d) : null,
+                'current_term' => $currentTerm ? [
+                    'id' => $currentTerm->id,
+                    'name' => $currentTerm->name,
+                    'start_date' => $currentTerm->start_date?->toDateString(),
+                    'end_date' => $currentTerm->end_date?->toDateString(),
+                ] : null,
                 'outstanding_fees' => $this->money(max(0, (float) $outstanding)),
+                'outstanding_school_fees' => $this->money(max(0, (float) $outstandingSchoolFees)),
+                'outstanding_application_fees' => $this->money(max(0, (float) $outstandingApplicationFees)),
                 'attendance_today' => [
                     'date' => $today,
                     'present' => $present,

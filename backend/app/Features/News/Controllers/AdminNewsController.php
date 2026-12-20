@@ -3,6 +3,7 @@
 namespace App\Features\News\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\News;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,13 +20,11 @@ use Illuminate\Validation\ValidationException;
 class AdminNewsController extends Controller
 {
     /** Admin: all articles, drafts included. */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $items = News::orderByDesc('published_at')
-            ->latest()
-            ->limit(200)
-            ->get()
-            ->map(fn (News $n) => $this->present($n));
+        $query = News::orderByDesc('published_at')->latest();
+        ListQuery::applySearch($query, $request, ['title', 'content', 'excerpt', 'category']);
+        $items = ListQuery::run($query, $request, 200, fn (News $n) => $this->present($n));
 
         return response()->json(['success' => true, 'data' => $items]);
     }

@@ -210,6 +210,7 @@ class AdmissionsService
                 ->values()
                 ->all(),
             'letter_available' => $application->isAccepted(),
+            'decided_at' => $application->decided_at?->toIso8601String(),
             'enrolled_student_id' => $application->enrolled_student_id,
             'enrolled_at' => $application->enrolled_at?->toIso8601String(),
         ];
@@ -676,12 +677,69 @@ class AdmissionsService
         $className = $application->desiredClass
             ? trim($application->desiredClass->name . ' ' . ($application->desiredClass->section ?? ''))
             : ($application->desired_class_name ?: 'To be confirmed by the school office');
+
+        // Session/term the place is offered for: the desired class's
+        // session when linked, else the school's current session/term.
+        $session = $application->desiredClass?->academic_session_id
+            ? \App\Models\AcademicSession::find($application->desiredClass->academic_session_id)
+            : \App\Models\AcademicSession::where('is_current', true)->first();
+        $term = \App\Models\Term::where('is_current', true)
+            ->when($session, fn ($q) => $q->where('academic_session_id', $session->id))
+            ->first()
+            ?? \App\Models\Term::where('is_current', true)->first();
+
+        // The letter is dated with the decision date (decided_at,
+        // backfilled from updated_at for pre-wave-2 decisions), not
+        // the download date.
+        $decidedAt = $application->decided_at ?? $application->updated_at ?? now();
+        $deadline = $decidedAt->copy()->addDays($settings->acceptanceDeadlineDays());
+        $date = $decidedAt->format('j F Y');
+
+        // Custom-body placeholders (substituted before escaping, so
+        // substituted values are escaped with the rest of the body):
+        // {child_name} {application_number} {class} {session} {term}
+        // {acceptance_deadline} {school_name} {applicant_name}
+        $placeholders = [
+            '{child_name}' => (string) $application->child_name,
+            '{application_number}' => (string) $application->application_number,
+            '{class}' => $className,
+            '{session}' => $session?->name ?? 'To be confirmed by the school office',
+            '{term}' => $term?->name ?? 'To be confirmed by the school office',
+            '{acceptance_deadline}' => $deadline->format('j F Y'),
+            '{school_name}' => (string) $settings->school_name,
+            '{applicant_name}' => (string) $application->applicant_name,
+        ];
         $body = trim((string) ($settings->admission_letter_body ?? ''));
         if ($body === '') {
-            $body = "We are pleased to offer {$application->child_name} a place at {$settings->school_name}. "
-                . 'Please contact the school office to complete enrollment formalities and confirm acceptance of this offer.';
+            $body = 'We are pleased to offer {child_name} a place at {school_name} '
+                . 'in {class} for the {session} academic session ({term}). '
+                . 'Please confirm acceptance by {acceptance_deadline} and contact the '
+                . 'school office to complete enrollment formalities.';
         }
-        $date = now()->format('j F Y');
+        $body = strtr($body, $placeholders);
+
+        $extraRows = '';
+        if ($session) {
+            $extraRows .= '<tr><th>Academic session</th><td>' . $e($session->name) . '</td></tr>';
+        }
+        if ($term) {
+            $extraRows .= '<tr><th>Term</th><td>' . $e($term->name) . '</td></tr>';
+        }
+        $extraRows .= '<tr><th>Decision date</th><td>' . $e($date) . '</td></tr>'
+            . '<tr><th>Acceptance deadline</th><td>' . $e($deadline->format('j F Y')) . '</td></tr>';
+
+        $nextSteps = '<h2 style="font-size:16px;">Next steps</h2><ol style="line-height:1.7;">'
+            . '<li>Confirm acceptance of this offer with the school office by '
+            . $e($deadline->format('j F Y')) . '.</li>'
+            . '<li>Complete enrollment formalities and submit any outstanding documents '
+            . 'through the application tracking page or the school office.</li>'
+            . ($term?->start_date
+                ? '<li>' . $e($term->name) . ' begins on ' . $e($term->start_date->format('j F Y')) . '.</li>'
+                : '')
+            . '<li>Contact the school office'
+            . ($settings->contact_email ? ' at ' . $e($settings->contact_email) : '')
+            . ($settings->contact_phone ? ' or ' . $e($settings->contact_phone) : '')
+            . ' if you have any questions.</li></ol>';
 
         return <<<HTML
 <!DOCTYPE html>
@@ -717,7 +775,9 @@ class AdmissionsService
     <tr><th>Application number</th><td>{$e($application->application_number)}</td></tr>
     <tr><th>Class offered</th><td>{$e($className)}</td></tr>
     <tr><th>Decision</th><td>Accepted</td></tr>
+    {$extraRows}
   </table>
+  {$nextSteps}
   <p>Yours faithfully,<br><strong>Admissions Office</strong><br>{$e($settings->school_name)}</p>
 </div>
 <p class="print-hint">To save this letter as a PDF, use your browser's Print function and choose “Save as PDF”.</p>

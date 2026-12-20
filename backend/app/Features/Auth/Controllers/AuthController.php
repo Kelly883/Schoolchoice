@@ -16,8 +16,10 @@ class AuthController extends Controller
     ) {}
 
     /**
-     * POST auth/login -> {success, token, user}
-     * Unverified accounts get 403 EMAIL_NOT_VERIFIED.
+     * POST auth/login -> {success, token, user, session}
+     * session = {idle_timeout_minutes, absolute_expires_at,
+     * idle_expires_at, server_time} (ISO-8601). Unverified accounts
+     * get 403 EMAIL_NOT_VERIFIED.
      */
     public function login(LoginRequest $request): JsonResponse
     {
@@ -113,13 +115,18 @@ class AuthController extends Controller
     }
 
     /**
-     * GET auth/me (bearer)
+     * GET auth/me (bearer) -> {success, user, session}
+     * session metadata as on login; idle_expires_at reflects the
+     * stored last activity (stamped at most once a minute by the
+     * bearer middleware, so it can lag real activity by <60s — the
+     * safe direction for a logout warning).
      */
     public function me(Request $request): JsonResponse
     {
         return response()->json([
             'success' => true,
             'user' => $request->user(),
+            'session' => $this->authService->sessionForRequest($request)?->metadata(),
         ]);
     }
 
@@ -250,7 +257,8 @@ class AuthController extends Controller
     }
 
     /**
-     * POST auth/refresh (bearer)
+     * POST auth/refresh (bearer) -> {success, token, user, session}
+     * Moves the idle deadline; never extends past the absolute cap.
      */
     public function refresh(Request $request): JsonResponse
     {

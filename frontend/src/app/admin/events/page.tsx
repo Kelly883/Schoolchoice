@@ -13,10 +13,14 @@ import {
   CardTitle,
   EmptyState,
   Input,
+  Pager,
+  SearchBar,
   Spinner,
+  useToast,
   Textarea,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
+import { isFormDirty, useUnsavedChanges } from '@/lib/hooks/useUnsavedChanges';
 import {
   communicationsService,
   formatDateTime,
@@ -46,6 +50,11 @@ const emptyForm: FormState = {
 
 export default function AdminEventsPage() {
   const [items, setItems] = useState<SchoolEvent[] | null>(null);
+  const { toast } = useToast();
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState<number | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
   const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState<FormState>(emptyForm);
   const [image, setImage] = useState<File | null>(null);
@@ -53,19 +62,30 @@ export default function AdminEventsPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [baseline, setBaseline] = useState<FormState>(emptyForm);
+  useUnsavedChanges(
+    isFormDirty(form, baseline) || image !== null,
+    'You have unsaved changes to this form. Leave this page and lose them?'
+  );
 
   const load = useCallback(async () => {
     try {
-      setItems(await communicationsService.getAdminEvents());
+      const result = await communicationsService.getAdminEventsPage({
+        search: search || undefined,
+        page,
+        per_page: 20,
+      });
+      setItems(result.items);
+      setLastPage(result.lastPage);
+      setTotal(result.total);
       setLoadError('');
     } catch (err) {
       setItems(null);
       setLoadError(parseApiError(err, 'Could not load events.').message);
     }
-  }, []);
+  }, [search, page]);
 
   useEffect(() => {
     const run = async () => {
@@ -77,7 +97,7 @@ export default function AdminEventsPage() {
   function startEdit(e: SchoolEvent) {
     setEditing(e);
     setImage(null);
-    setForm({
+    const editForm = {
       title: e.title,
       description: e.description ?? '',
       event_date: toDateTimeLocal(e.event_date),
@@ -85,15 +105,17 @@ export default function AdminEventsPage() {
       location: e.location ?? '',
       is_public: e.is_public,
       remove_image: false,
-    });
+    };
+    setForm(editForm);
+    setBaseline(editForm);
     setFormError('');
     setFieldErrors({});
-    setNotice('');
   }
 
   function resetForm() {
     setEditing(null);
     setForm(emptyForm);
+    setBaseline(emptyForm);
     setImage(null);
     setFormError('');
     setFieldErrors({});
@@ -104,7 +126,6 @@ export default function AdminEventsPage() {
     setSaving(true);
     setFormError('');
     setFieldErrors({});
-    setNotice('');
     const input = {
       title: form.title.trim(),
       description: form.description.trim() || null,
@@ -118,10 +139,10 @@ export default function AdminEventsPage() {
     try {
       if (editing) {
         await communicationsService.updateEvent(editing.id, input);
-        setNotice('Event updated.');
+        toast({ title: 'Event updated.', variant: 'success' });
       } else {
         await communicationsService.createEvent(input);
-        setNotice('Event created.');
+        toast({ title: 'Event created.', variant: 'success' });
       }
       resetForm();
       await load();
@@ -140,7 +161,7 @@ export default function AdminEventsPage() {
       await communicationsService.deleteEvent(id);
       setConfirmDeleteId(null);
       if (editing?.id === id) resetForm();
-      setNotice('Event deleted.');
+      toast({ title: 'Event deleted.', variant: 'success' });
       await load();
     } catch (err) {
       setLoadError(parseApiError(err, 'Could not delete the event.').message);
@@ -156,7 +177,6 @@ export default function AdminEventsPage() {
           title="Events"
           subtitle="Public events appear on the website and the parent calendar."
         />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {loadError && (
           <Alert variant="error">
             {loadError}{' '}
@@ -165,6 +185,15 @@ export default function AdminEventsPage() {
             </button>
           </Alert>
         )}
+
+        <SearchBar
+          value={search}
+          onSearch={(term) => {
+            setSearch(term);
+            setPage(1);
+          }}
+          placeholder="Search events"
+        />
 
         <Card>
           <CardHeader>
@@ -331,6 +360,15 @@ export default function AdminEventsPage() {
                 ))}
               </ul>
             )}
+            <div className="mt-4">
+              <Pager
+                page={page}
+                lastPage={lastPage}
+                total={total}
+                onPageChange={setPage}
+                itemLabel="events"
+              />
+            </div>
           </CardContent>
         </Card>
       </div>

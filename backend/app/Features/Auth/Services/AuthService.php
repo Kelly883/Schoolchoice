@@ -63,12 +63,13 @@ class AuthService
             ];
         }
 
-        $token = $this->createSession($user, $ip, $userAgent);
+        [$token, $session] = $this->createSession($user, $ip, $userAgent);
 
         return [
             'success' => true,
             'token' => $token,
             'user' => $user,
+            'session' => $session->metadata(),
         ];
     }
 
@@ -220,8 +221,12 @@ class AuthService
     }
 
     /**
-     * Refresh the session (extend expiration). The bearer middleware has
-     * already enforced idle/absolute timeouts before this runs.
+     * Refresh the session: activity is stamped now, which moves the
+     * idle deadline, but the absolute cap (created_at + absolute
+     * timeout) NEVER moves — refresh cannot extend a session beyond
+     * it. The bearer middleware has already enforced idle/absolute
+     * timeouts before this runs; the checks are repeated here so the
+     * service is correct even if called without the middleware.
      */
     public function refresh(Request $request): array
     {
@@ -245,16 +250,49 @@ class AuthService
             ];
         }
 
+        $now = now();
+        if ($now->gte($session->absoluteExpiresAt())
+            || $now->gte($session->idleExpiresAt())) {
+            $session->delete();
+
+            return [
+                'success' => false,
+                'message' => 'Session expired.',
+                'code' => 'SESSION_EXPIRED',
+            ];
+        }
+
         $session->update([
-            'last_activity_at' => now(),
-            'expires_at' => now()->addMinutes(config('session.absolute_timeout_minutes', 480)),
+            'last_activity_at' => $now,
+            // Pin expires_at to the absolute cap (clamping any legacy
+            // value that refresh previously pushed beyond it).
+            'expires_at' => $session->absoluteExpiresAt(),
         ]);
 
         return [
             'success' => true,
             'token' => $token,
             'user' => $session->user,
+            'session' => $session->fresh()->metadata(),
         ];
+    }
+
+    /**
+     * The bearer session for the current request (attached by
+     * BearerTokenAuth; falls back to a token-hash lookup).
+     */
+    public function sessionForRequest(Request $request): ?Session
+    {
+        $session = $request->attributes->get('auth_session');
+        if ($session instanceof Session) {
+            return $session;
+        }
+
+        $token = $this->extractToken($request);
+
+        return $token
+            ? Session::where('token_hash', hash('sha256', $token))->first()
+            : null;
     }
 
     /**
@@ -372,21 +410,24 @@ class AuthService
 
     /**
      * Create a new bearer session for a user.
+     *
+     * @return array{0: string, 1: Session} plain token + session row
      */
-    private function createSession(User $user, ?string $ip, ?string $userAgent): string
+    private function createSession(User $user, ?string $ip, ?string $userAgent): array
     {
         $token = Str::random(64);
+        $now = now();
 
-        Session::create([
+        $session = Session::create([
             'user_id' => $user->id,
             'token_hash' => hash('sha256', $token),
             'ip_address' => $ip,
             'user_agent' => $userAgent,
-            'last_activity_at' => now(),
-            'expires_at' => now()->addMinutes(config('session.absolute_timeout_minutes', 480)),
+            'last_activity_at' => $now,
+            'expires_at' => $now->copy()->addMinutes(Session::absoluteTimeoutMinutes()),
         ]);
 
-        return $token;
+        return [$token, $session];
     }
 
     private function extractToken(Request $request): ?string

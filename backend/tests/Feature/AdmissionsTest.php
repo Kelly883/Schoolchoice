@@ -106,7 +106,7 @@ class AdmissionsTest extends TestCase
             'parent_name' => 'John Doe',
             'email' => 'john@example.com',
             'phone' => '08012345678',
-            'preferred_date' => '2026-10-01',
+            'preferred_date' => now()->addDays(14)->toDateString(),
         ]);
 
         $response->assertCreated();
@@ -121,7 +121,7 @@ class AdmissionsTest extends TestCase
             'parent_name' => 'John Doe',
             'email' => 'john@example.com',
             'phone' => '08012345678',
-            'preferred_date' => '2026-10-01',
+            'preferred_date' => now()->addDays(14)->toDateString(),
         ]);
 
         // Try to book again for same date
@@ -129,7 +129,7 @@ class AdmissionsTest extends TestCase
             'parent_name' => 'John Doe',
             'email' => 'john@example.com',
             'phone' => '08012345678',
-            'preferred_date' => '2026-10-01',
+            'preferred_date' => now()->addDays(14)->toDateString(),
         ]);
 
         $response->assertUnprocessable();

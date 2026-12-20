@@ -14,6 +14,7 @@ import {
   EmptyState,
   Input,
   Select,
+  useToast,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
 import {
@@ -38,9 +39,10 @@ function roleLabel(role: string): string {
 }
 
 export default function AdminOfficersPage() {
+  const { toast } = useToast();
   const [officers, setOfficers] = useState<Officer[] | null>(null);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState('');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -80,20 +82,20 @@ export default function AdminOfficersPage() {
     event.preventDefault();
     setCreating(true);
     setFormError('');
-    setNotice('');
+    setFieldErrors({});
     try {
       const officer = await peopleService.createOfficer({
         name: form.name.trim(),
         email: form.email.trim(),
         role: form.role,
       });
-      setNotice(
-        `${officer.name} (${roleLabel(officer.role)}) created. Verification and password-set links were emailed to ${officer.email}; the password link expires in 60 minutes, after which they can use “Forgot password”.`
-      );
+      toast({ title: `${officer.name} (${roleLabel(officer.role)}) created. Verification and password-set links were emailed to ${officer.email}; the password link expires in 60 minutes, after which they can use “Forgot password”.`, variant: 'success' });
       setForm({ name: '', email: '', role: 'admissions_officer' });
       await load();
     } catch (err) {
-      setFormError(parseApiError(err, 'Could not create the officer.').message);
+      const parsed = parseApiError(err, 'Could not create the officer.');
+      setFormError(parsed.message);
+      setFieldErrors(parsed.fieldErrors);
     } finally {
       setCreating(false);
     }
@@ -105,7 +107,7 @@ export default function AdminOfficersPage() {
     setActionError('');
     try {
       await peopleService.updateOfficer(officer.id, { role });
-      setNotice(`${officer.name} is now a ${roleLabel(role).toLowerCase()}.`);
+      toast({ title: `${officer.name} is now a ${roleLabel(role).toLowerCase()}.`, variant: 'success' });
       await load();
     } catch (err) {
       setActionError(parseApiError(err, 'Could not change the role.').message);
@@ -119,9 +121,7 @@ export default function AdminOfficersPage() {
     setActionError('');
     try {
       await peopleService.resendOfficerSetup(officer.id);
-      setNotice(
-        `Setup links re-sent to ${officer.email}. The password-set link expires in 60 minutes.`
-      );
+      toast({ title: `Setup links re-sent to ${officer.email}. The password-set link expires in 60 minutes.`, variant: 'success' });
     } catch (err) {
       setActionError(
         parseApiError(err, 'Could not re-send setup links.').message
@@ -138,7 +138,6 @@ export default function AdminOfficersPage() {
           title="Officers"
           subtitle="Admissions and finance officer accounts. New officers activate through emailed verification and password-set links — no password is ever shown here."
         />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {actionError && <Alert variant="error">{actionError}</Alert>}
 
         <Card>
@@ -152,6 +151,7 @@ export default function AdminOfficersPage() {
                 <Input
                   label="Full name"
                   name="officer_name"
+                  error={fieldErrors.name}
                   required
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -159,6 +159,7 @@ export default function AdminOfficersPage() {
                 <Input
                   label="Email"
                   name="officer_email"
+                  error={fieldErrors.email}
                   type="email"
                   required
                   value={form.email}
@@ -167,6 +168,7 @@ export default function AdminOfficersPage() {
                 <Select
                   label="Role"
                   name="officer_role"
+                  error={fieldErrors.role}
                   value={form.role}
                   options={ROLE_OPTIONS}
                   onChange={(e) =>
@@ -293,7 +295,7 @@ export default function AdminOfficersPage() {
                               knownStatus={officer.status}
                               accountLabel="this officer's account"
                               onNotice={(message) => {
-                                setNotice(message);
+                                toast({ title: message, variant: 'success' });
                                 void load();
                               }}
                               onError={setActionError}

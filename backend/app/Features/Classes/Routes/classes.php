@@ -20,6 +20,8 @@ Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin'])-
     Route::get('classes/{id}', [ClassController::class, 'show'])->whereNumber('id');
     Route::put('classes/{id}', [ClassController::class, 'update'])->whereNumber('id');
     Route::delete('classes/{id}', [ClassController::class, 'destroy'])->whereNumber('id');
+    Route::post('classes/{id}/promote/preview', [ClassController::class, 'promotePreview'])->whereNumber('id');
+    Route::post('classes/{id}/promote', [ClassController::class, 'promote'])->whereNumber('id');
 
     Route::get('subjects', [SubjectController::class, 'index']);
     Route::post('subjects', [SubjectController::class, 'store']);

@@ -15,6 +15,8 @@ const playfair = Playfair_Display({
 
 import '@/styles/globals.css';
 import { AuthProvider } from '@/lib/auth/AuthContext';
+import { ToastProvider } from '@/components/ui/Toast';
+import { ClientErrorReporter } from '@/lib/client-errors';
 import { getMetadataBase, getSiteUrl } from '@/lib/site-url';
 import { getSchoolSettings } from '@/lib/public-site';
 
@@ -35,7 +37,12 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     description,
     keywords: ['school', 'education', 'admissions', 'primary', 'secondary', 'Nigeria'],
-    icons: { icon: '/favicon.svg' },
+    manifest: '/manifest.webmanifest',
+    icons: {
+      icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }],
+      shortcut: '/favicon.svg',
+      apple: '/favicon.svg',
+    },
     openGraph: {
       type: 'website',
       siteName: name,
@@ -61,9 +68,10 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${playfair.variable}`}>
       <body>
-        <AuthProvider>
-          {children}
-        </AuthProvider>
+        <ToastProvider>
+          <AuthProvider>{children}</AuthProvider>
+        </ToastProvider>
+        <ClientErrorReporter />
       </body>
     </html>
   );

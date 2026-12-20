@@ -3,6 +3,7 @@
 namespace App\Features\Testimonials\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\Testimonial;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -10,12 +11,11 @@ use Illuminate\Http\Request;
 /** Admin testimonial CRUD feeding the public homepage section. */
 class AdminTestimonialController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $items = Testimonial::ordered()
-            ->limit(200)
-            ->get()
-            ->map(fn (Testimonial $t) => $this->present($t));
+        $query = Testimonial::ordered();
+        ListQuery::applySearch($query, $request, ['author_name', 'author_role', 'quote']);
+        $items = ListQuery::run($query, $request, 200, fn (Testimonial $t) => $this->present($t));
 
         return response()->json(['success' => true, 'data' => $items]);
     }

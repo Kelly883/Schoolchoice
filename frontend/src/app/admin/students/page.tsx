@@ -14,6 +14,7 @@ import {
   EmptyState,
   Input,
   Select,
+  useToast,
 } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
 import {
@@ -26,6 +27,7 @@ import {
   AccountStatusAction,
   knownAccountStatus,
 } from '@/features/admin/AccountStatusAction';
+import { StudentImportPanel } from '@/features/admin-wave2/panels';
 
 const PAGE_SIZE = 20;
 const STATUSES = ['active', 'inactive', 'suspended', 'graduated', 'withdrawn'];
@@ -55,6 +57,7 @@ const emptyForm: StudentForm = {
 };
 
 export default function AdminStudentsPage() {
+  const { toast } = useToast();
   const [students, setStudents] = useState<Student[] | null>(null);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [error, setError] = useState('');
@@ -71,7 +74,6 @@ export default function AdminStudentsPage() {
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [loginEmailByStudent, setLoginEmailByStudent] = useState<Record<number, string>>({});
   const [loginBusyId, setLoginBusyId] = useState<number | null>(null);
@@ -127,7 +129,6 @@ export default function AdminStudentsPage() {
     setSaving(true);
     setFormError('');
     setFieldErrors({});
-    setNotice('');
     const payload = {
       admission_number: form.admission_number.trim() || null,
       first_name: form.first_name.trim(),
@@ -142,10 +143,10 @@ export default function AdminStudentsPage() {
     try {
       if (editingId) {
         await peopleService.updateStudent(editingId, payload);
-        setNotice('Student updated.');
+        toast({ title: 'Student updated.', variant: 'success' });
       } else {
         await peopleService.createStudent(payload);
-        setNotice('Student created.');
+        toast({ title: 'Student created.', variant: 'success' });
       }
       setForm(emptyForm);
       setEditingId(null);
@@ -169,11 +170,9 @@ export default function AdminStudentsPage() {
     setDeleteError('');
     try {
       const result = await peopleService.provisionStudentAccount(student.id, email);
-      setNotice(
-        result.created
+      toast({ title: result.created
           ? `Student login created for ${student.name}; setup emails sent to ${email}.`
-          : `Student login linked for ${student.name} (${email}).`
-      );
+          : `Student login linked for ${student.name} (${email}).`, variant: 'success' });
       await load();
     } catch (err) {
       setDeleteError(parseApiError(err, 'Could not link the student login.').message);
@@ -187,7 +186,7 @@ export default function AdminStudentsPage() {
     setDeleteError('');
     try {
       await peopleService.unlinkStudentAccount(student.id);
-      setNotice(`Student login unlinked for ${student.name}.`);
+      toast({ title: `Student login unlinked for ${student.name}.`, variant: 'success' });
       await load();
     } catch (err) {
       setDeleteError(parseApiError(err, 'Could not unlink the student login.').message);
@@ -201,7 +200,7 @@ export default function AdminStudentsPage() {
     try {
       await peopleService.deleteStudent(id);
       setConfirmDeleteId(null);
-      setNotice('Student deleted.');
+      toast({ title: 'Student deleted.', variant: 'success' });
       await load();
     } catch (err) {
       setDeleteError(parseApiError(err, 'Could not delete the student.').message);
@@ -212,8 +211,9 @@ export default function AdminStudentsPage() {
     <AdminLayout>
       <div className="space-y-6">
         <PageHeader title="Students" subtitle="Student records, class placement and parent links." />
-        {notice && <Alert variant="success">{notice}</Alert>}
         {deleteError && <Alert variant="error">{deleteError}</Alert>}
+
+        <StudentImportPanel onDone={() => void load()} />
 
         <Card>
           <CardHeader>
@@ -512,7 +512,7 @@ export default function AdminStudentsPage() {
                                   accountLabel="the parent account"
                                   onNotice={(message) => {
                                     setDeleteError('');
-                                    setNotice(message);
+                                    toast({ title: message, variant: 'success' });
                                   }}
                                   onError={setDeleteError}
                                 />

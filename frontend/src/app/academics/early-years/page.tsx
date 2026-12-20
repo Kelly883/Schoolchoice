@@ -1,5 +1,6 @@
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { pageMetadata } from '@/lib/public-site';
 
 export const metadata = pageMetadata({
@@ -22,6 +23,13 @@ export default function EarlyYearsPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Academics', path: '/academics' },
+            { name: 'Early Years', path: '/academics/early-years' },
+          ]}
+        />
         <PageHeader
           title="Early Years"
           subtitle="Ages 3-5. Play-based learning that lays the foundation for lifelong success."

@@ -63,3 +63,53 @@ export function buildFaqJsonLd(items: FaqEntry[]) {
     })),
   };
 }
+
+import type { PublicEvent, PublicNewsArticle } from '@/lib/public-site';
+
+/** Article JSON-LD for a published news story (only real fields). */
+export function buildArticleJsonLd(
+  article: PublicNewsArticle,
+  schoolName: string
+) {
+  const siteUrl = getSiteUrl();
+  const url = `${siteUrl}/news/${article.slug}`;
+  const data: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: article.title,
+    url,
+    mainEntityOfPage: { '@type': 'WebPage', '@id': url },
+    author: { '@type': 'Organization', name: schoolName },
+    publisher: { '@id': `${siteUrl}/#school` },
+  };
+  const description =
+    article.excerpt || article.content.replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (description) data.description = description;
+  if (article.featured_image) data.image = [article.featured_image];
+  if (article.published_at) data.datePublished = article.published_at;
+  if (article.updated_at) data.dateModified = article.updated_at;
+  if (article.category) data.articleSection = article.category;
+  return data;
+}
+
+/** Event JSON-LD for one public school event (only real fields). */
+export function buildEventJsonLd(event: PublicEvent, schoolName: string) {
+  const siteUrl = getSiteUrl();
+  const data: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'Event',
+    name: event.title,
+    startDate: event.event_date,
+    eventStatus: 'https://schema.org/EventScheduled',
+    eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+    organizer: { '@type': 'Organization', name: schoolName, url: siteUrl },
+    url: `${siteUrl}/events`,
+  };
+  if (event.end_date) data.endDate = event.end_date;
+  if (event.description) data.description = event.description;
+  if (event.image_url) data.image = [event.image_url];
+  if (event.location) {
+    data.location = { '@type': 'Place', name: event.location };
+  }
+  return data;
+}

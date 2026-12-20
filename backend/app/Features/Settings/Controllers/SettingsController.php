@@ -19,9 +19,19 @@ class SettingsController extends Controller
      */
     public function show(): JsonResponse
     {
+        // Cached public profile (invalidated on admin settings
+        // update below). refunds_enabled is config, not settings, so
+        // it is always computed fresh over the cached payload.
+        $data = \Illuminate\Support\Facades\Cache::remember(
+            'settings:school:public',
+            now()->addMinutes(5),
+            fn () => $this->present(SchoolSetting::current()),
+        );
+        $data['refunds_enabled'] = (bool) config('refunds.enabled', false);
+
         return response()->json([
             'success' => true,
-            'data' => $this->present(SchoolSetting::current()),
+            'data' => $data,
         ]);
     }
 
@@ -57,6 +67,10 @@ class SettingsController extends Controller
             // unlimited). Optional so older clients preserve them.
             'storage_quota_mb_per_user' => 'sometimes|integer|min:0|max:1048576',
             'storage_quota_mb_school' => 'sometimes|integer|min:0|max:1048576',
+            // Tour slot capacity / admission acceptance deadline
+            // overrides (null = config/school.php default).
+            'tour_capacity_per_slot' => 'sometimes|nullable|integer|min:0|max:10000',
+            'admission_acceptance_deadline_days' => 'sometimes|nullable|integer|min:1|max:365',
         ]);
 
         if (array_key_exists('whatsapp_number', $validated)) {
@@ -83,6 +97,7 @@ class SettingsController extends Controller
 
         $old = $settings->only(array_keys($validated));
         $settings->update($validated);
+        \Illuminate\Support\Facades\Cache::forget('settings:school:public');
 
         try {
             \App\Models\AuditLog::create([
@@ -140,7 +155,10 @@ class SettingsController extends Controller
             'map_link_url' => $settings->mapLinkUrl(),
             'storage_quota_mb_per_user' => (int) ($settings->storage_quota_mb_per_user ?? 200),
             'storage_quota_mb_school' => (int) ($settings->storage_quota_mb_school ?? 5120),
-            'updated_at' => $settings->updated_at,
+            // Effective values (per-school override or config default).
+            'tour_capacity_per_slot' => $settings->tourCapacityPerSlot(),
+            'admission_acceptance_deadline_days' => $settings->acceptanceDeadlineDays(),
+            'updated_at' => $settings->updated_at?->toIso8601String(),
         ];
     }
 

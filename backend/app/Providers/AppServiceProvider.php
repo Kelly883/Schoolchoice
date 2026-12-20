@@ -146,6 +146,13 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by($request->ip())->response($tooMany),
         ]);
 
+        // Browser client-error reports (unauthenticated, config-gated
+        // in the controller): generous enough for a genuinely broken
+        // page, bounded against log/queue flooding.
+        RateLimiter::for('client-errors', fn (Request $request) => [
+            Limit::perMinute(20)->by($request->ip())->response($tooMany),
+        ]);
+
         // Public admissions application submit + tour booking.
         RateLimiter::for('public-submit', fn (Request $request) => [
             Limit::perMinute(10)->by($request->ip())->response($tooMany),

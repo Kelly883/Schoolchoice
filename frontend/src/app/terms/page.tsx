@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Breadcrumbs } from '@/components/shared/Breadcrumbs';
 import { getSchoolSettings, pageMetadata } from '@/lib/public-site';
 
 export const metadata = pageMetadata({
@@ -132,6 +133,12 @@ export default async function TermsPage() {
   return (
     <PublicLayout>
       <div className="container-narrow section">
+        <Breadcrumbs
+          items={[
+            { name: 'Home', path: '/' },
+            { name: 'Terms of Service', path: '/terms' },
+          ]}
+        />
         <PageHeader
           title="Terms of Service"
           subtitle={`Terms for using the ${name} website, admissions and parent portal.`}

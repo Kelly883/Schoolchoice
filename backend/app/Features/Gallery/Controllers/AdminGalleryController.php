@@ -5,6 +5,7 @@ namespace App\Features\Gallery\Controllers;
 use App\Features\Gallery\Services\GalleryPresenter;
 use App\Features\Gallery\Services\VideoEmbed;
 use App\Http\Controllers\Controller;
+use App\Support\ListQuery;
 use App\Models\Gallery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,13 +23,11 @@ use Illuminate\Validation\ValidationException;
 class AdminGalleryController extends Controller
 {
     /** Admin: all gallery items. */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $items = Gallery::orderByDesc('uploaded_at')
-            ->latest()
-            ->limit(200)
-            ->get()
-            ->map(fn (Gallery $g) => GalleryPresenter::present($g));
+        $query = Gallery::orderByDesc('uploaded_at')->latest();
+        ListQuery::applySearch($query, $request, ['title', 'caption', 'category']);
+        $items = ListQuery::run($query, $request, 200, fn (Gallery $g) => GalleryPresenter::present($g));
 
         return response()->json(['success' => true, 'data' => $items]);
     }

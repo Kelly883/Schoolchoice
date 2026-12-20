@@ -15,7 +15,8 @@ Route::prefix('admissions')->group(function () {
     // never travel in a query string (logs, history, referers).
     Route::post('applications/track', [ApplicationController::class, 'track'])
         ->middleware('throttle:application-track');
-    Route::get('class-options', [ApplicationController::class, 'classOptions']);
+    Route::get('class-options', [ApplicationController::class, 'classOptions'])
+        ->middleware('public-cache');
     Route::post('applications/documents', [ApplicationController::class, 'uploadDocumentPublic'])
         ->middleware(['throttle:application-track', 'throttle:upload']);
     Route::post('applications/fee/pay', [ApplicationController::class, 'payFee'])
@@ -50,7 +51,18 @@ Route::prefix('admissions')->group(function () {
         Route::patch('slots/{id}', [ScheduleController::class, 'updateSlot'])->whereNumber('id');
         Route::patch('schedule-assignments/{id}', [ScheduleController::class, 'updateAssignment'])->whereNumber('id');
 
-        Route::get('tours/{id}', [TourController::class, 'show']);
-        Route::patch('tours/{id}', [TourController::class, 'update']);
+        Route::get('tours', [TourController::class, 'index']);
+        Route::get('tours/{id}', [TourController::class, 'show'])->whereNumber('id');
+        Route::patch('tours/{id}', [TourController::class, 'update'])->whereNumber('id');
     });
 });
+
+// Admin-namespaced alias for the tour queue (same handlers/RBAC as
+// admissions/tours above): GET/PATCH admin/admissions/tours[/{id}].
+Route::prefix('admin/admissions')
+    ->middleware(['bearer', 'role:super_admin,school_admin,admissions_officer'])
+    ->group(function () {
+        Route::get('tours', [TourController::class, 'index']);
+        Route::get('tours/{id}', [TourController::class, 'show'])->whereNumber('id');
+        Route::patch('tours/{id}', [TourController::class, 'update'])->whereNumber('id');
+    });

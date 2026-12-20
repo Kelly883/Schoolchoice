@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Features\Payments\Controllers\PaystackController;
 use App\Features\Payments\Controllers\FlutterwaveController;
+use App\Features\Payments\Controllers\ReceiptController;
 use App\Features\Payments\Controllers\RefundController;
 
 Route::prefix('payments')->group(function () {
@@ -35,8 +36,11 @@ Route::prefix('parent')->middleware(['bearer', 'role:parent'])->group(function (
         ->middleware('throttle:refund-request');
 });
 
-// Refund queue + decisions: finance/admin only.
+// Refund queue + decisions, receipts register: finance/admin only.
 Route::prefix('admin')->middleware(['bearer', 'role:super_admin,school_admin,finance_officer'])->group(function () {
+    // Read-only receipts register.
+    Route::get('receipts', [ReceiptController::class, 'adminIndex']);
+    Route::get('receipts/{id}', [ReceiptController::class, 'adminShow'])->whereNumber('id');
     Route::get('refunds', [RefundController::class, 'adminIndex']);
     Route::post('refunds', [RefundController::class, 'adminStore'])
         ->middleware('throttle:refund-request');

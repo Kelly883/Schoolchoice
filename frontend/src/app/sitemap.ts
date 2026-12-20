@@ -21,6 +21,7 @@ const publicRoutes: { path: string; priority: number; changeFrequency: MetadataR
   { path: '/gallery', priority: 0.6, changeFrequency: 'weekly' },
   { path: '/news', priority: 0.8, changeFrequency: 'weekly' },
   { path: '/events', priority: 0.8, changeFrequency: 'weekly' },
+  { path: '/calendar', priority: 0.8, changeFrequency: 'weekly' },
   { path: '/contact', priority: 0.8, changeFrequency: 'monthly' },
   { path: '/faq', priority: 0.7, changeFrequency: 'monthly' },
   { path: '/privacy', priority: 0.3, changeFrequency: 'yearly' },
@@ -43,7 +44,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: route.priority,
   }));
 
-  const news = await getPublicNews();
+  const news = await getPublicNews(100);
   if (news.ok) {
     for (const article of news.data) {
       const lastModified = article.updated_at || article.published_at;

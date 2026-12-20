@@ -179,8 +179,14 @@ export const getSchoolSettings = cache(
   }
 );
 
-export function getPublicNews(): Promise<PublicResult<PublicNewsArticle[]>> {
-  return fetchPublicList<PublicNewsArticle>('/news');
+export function getPublicNews(
+  limit?: number
+): Promise<PublicResult<PublicNewsArticle[]>> {
+  const query =
+    limit && Number.isFinite(limit) && limit > 0
+      ? `?limit=${Math.floor(limit)}`
+      : '';
+  return fetchPublicList<PublicNewsArticle>(`/news${query}`);
 }
 
 export type NewsArticleResult =
@@ -202,6 +208,100 @@ export async function getPublicNewsArticle(
 
 export function getPublicEvents(): Promise<PublicResult<PublicEvent[]>> {
   return fetchPublicList<PublicEvent>('/events');
+}
+
+export interface PublicTermDate {
+  id: string;
+  name: string;
+  start_date: string;
+  end_date: string | null;
+  kind: 'term' | 'session';
+}
+
+export interface PublicCalendar {
+  events: PublicEvent[];
+  termDates: PublicTermDate[];
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function cleanTermDates(
+  value: unknown,
+  kind: PublicTermDate['kind']
+): PublicTermDate[] {
+  if (!Array.isArray(value)) return [];
+  const dates: PublicTermDate[] = [];
+  for (const entry of value) {
+    const row = asRecord(entry);
+    if (!row) continue;
+    const name =
+      typeof row.name === 'string'
+        ? row.name.trim()
+        : typeof row.title === 'string'
+          ? row.title.trim()
+          : '';
+    const start =
+      typeof row.start_date === 'string'
+        ? row.start_date
+        : typeof row.starts_at === 'string'
+          ? row.starts_at
+          : '';
+    // Only real, dated entries from the API — never invented dates.
+    if (!name || !start || Number.isNaN(Date.parse(start))) continue;
+    const end =
+      typeof row.end_date === 'string' && !Number.isNaN(Date.parse(row.end_date))
+        ? row.end_date
+        : typeof row.ends_at === 'string' && !Number.isNaN(Date.parse(row.ends_at))
+          ? row.ends_at
+          : null;
+    dates.push({
+      id: `${kind}-${String(row.id ?? name)}-${start}`,
+      name,
+      start_date: start,
+      end_date: end,
+      kind,
+    });
+  }
+  return dates.sort((a, b) => a.start_date.localeCompare(b.start_date));
+}
+
+/**
+ * Public school calendar. Prefers a dedicated public calendar endpoint
+ * when the backend provides one (published events plus term/session
+ * dates); otherwise falls back to the public events API alone. Every
+ * shape is parsed defensively — absent fields render as absent, and
+ * a total failure resolves to { ok: false } for an honest error state.
+ */
+export async function getPublicCalendar(): Promise<PublicResult<PublicCalendar>> {
+  const calendar = await fetchPublic<unknown>('/calendar');
+  if (calendar.ok) {
+    const data = asRecord(calendar.data);
+    if (Array.isArray(calendar.data)) {
+      return {
+        ok: true,
+        data: { events: calendar.data as PublicEvent[], termDates: [] },
+      };
+    }
+    if (data) {
+      const events = Array.isArray(data.events)
+        ? (data.events as PublicEvent[])
+        : [];
+      const termDates = [
+        ...cleanTermDates(data.sessions ?? data.academic_sessions, 'session'),
+        ...cleanTermDates(data.terms ?? data.term_dates, 'term'),
+      ];
+      if (events.length > 0 || termDates.length > 0 || Array.isArray(data.events)) {
+        return { ok: true, data: { events, termDates } };
+      }
+    }
+  }
+  const events = await getPublicEvents();
+  if (!events.ok) return { ok: false };
+  return { ok: true, data: { events: events.data, termDates: [] } };
 }
 
 export function getPublicGallery(): Promise<PublicResult<PublicGalleryItem[]>> {

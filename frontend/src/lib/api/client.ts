@@ -23,6 +23,11 @@ export const tokenStorage = {
     sessionStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(TOKEN_KEY);
   },
+  /** True when the token lives in localStorage ("remember me"). */
+  isPersistent(): boolean {
+    if (typeof window === 'undefined') return false;
+    return !!localStorage.getItem(TOKEN_KEY);
+  },
 };
 
 export const api: AxiosInstance = axios.create({
@@ -71,25 +76,44 @@ api.interceptors.request.use(
   (error: AxiosError) => Promise.reject(error)
 );
 
+/** Fired when the API reports the session is gone (401). AuthProvider
+ * listens and drops its in-memory user/session state to match. */
+export const SESSION_EXPIRED_EVENT = 'auth:session-expired';
+
+export const PROTECTED_PATH_PREFIXES = [
+  '/admin',
+  '/parent',
+  '/teacher',
+  '/student',
+] as const;
+
+export function isProtectedPath(pathname: string): boolean {
+  return PROTECTED_PATH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
 // Response interceptor — handle 401. Only bounce to login from the
 // authenticated areas; public/auth pages surface the error themselves.
+// A 401 coded SESSION_EXPIRED additionally flags the reason so the
+// login page can explain what happened, and notifies AuthProvider.
 api.interceptors.response.use(
   (response: AxiosResponse) => response,
   (error: AxiosError) => {
     if (error.response?.status === 401 && typeof window !== 'undefined') {
+      const code = (error.response.data as { code?: string } | undefined)?.code;
       tokenStorage.clear();
+      window.dispatchEvent(
+        new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { code } })
+      );
       const { pathname } = window.location;
-      if (
-        pathname.startsWith('/admin') ||
-        pathname.startsWith('/parent') ||
-        pathname.startsWith('/teacher') ||
-        pathname.startsWith('/student')
-      ) {
+      if (isProtectedPath(pathname)) {
         // Return-to: land back on this page after signing in.
         const next = encodeURIComponent(pathname + window.location.search);
+        const reason = code === 'SESSION_EXPIRED' ? '&reason=session-expired' : '';
         // Hard navigation from an interceptor (outside React): intentional.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.href = `/login?next=${next}`;
+        window.location.href = `/login?next=${next}${reason}`;
       }
     }
     return Promise.reject(error);

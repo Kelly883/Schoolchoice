@@ -14,9 +14,11 @@ class NewsController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        // ?limit=1..100 (default 20) — the sitemap asks for 100.
+        $limit = min(100, max(1, (int) $request->query('limit', 20)));
         $news = News::where('is_published', true)
             ->orderBy('published_at', 'desc')
-            ->limit(20)
+            ->limit($limit)
             ->get();
 
         return response()->json([

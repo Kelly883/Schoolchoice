@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AdminLayout } from '@/components/layout';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { Alert, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, Input, Select, Spinner } from '@/components/ui';
+import { Alert, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, Input, Modal, Select, Spinner, useToast } from '@/components/ui';
 import { parseApiError } from '@/lib/api/errors';
 import {
   DAY_NAMES,
@@ -33,6 +33,7 @@ const emptyForm: EntryForm = {
 };
 
 export default function AdminTimetablePage() {
+  const { toast } = useToast();
   const [data, setData] = useState<AdminTimetable | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +43,8 @@ export default function AdminTimetablePage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<TimetableEntry | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async (classId?: number) => {
     setLoading(true);
@@ -98,7 +100,6 @@ export default function AdminTimetablePage() {
     setSaving(true);
     setFormError(null);
     setFieldErrors({});
-    setNotice(null);
     const input = {
       class_id: Number(form.class_id),
       subject_id: Number(form.subject_id),
@@ -111,10 +112,10 @@ export default function AdminTimetablePage() {
     try {
       if (editingId !== null) {
         await timetableService.update(editingId, input);
-        setNotice('Timetable entry updated.');
+        toast({ title: 'Timetable entry updated.', variant: 'success' });
       } else {
         await timetableService.create(input);
-        setNotice('Timetable entry added.');
+        toast({ title: 'Timetable entry added.', variant: 'success' });
       }
       resetForm();
       await load(filterClassId ? Number(filterClassId) : undefined);
@@ -128,17 +129,17 @@ export default function AdminTimetablePage() {
   }
 
   async function onDelete(entry: TimetableEntry) {
-    if (!window.confirm(`Delete ${entry.subject_name ?? 'this lesson'} on ${DAY_NAMES[entry.day_of_week - 1]} ${entry.start_time}?`)) {
-      return;
-    }
-    setNotice(null);
+    setDeleting(true);
     try {
       await timetableService.remove(entry.id);
       if (editingId === entry.id) resetForm();
-      setNotice('Timetable entry deleted.');
+      setConfirmDelete(null);
+      toast({ title: 'Timetable entry deleted.', variant: 'success' });
       await load(filterClassId ? Number(filterClassId) : undefined);
     } catch (err) {
       setError(parseApiError(err, 'Could not delete the timetable entry.').message);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -164,7 +165,6 @@ export default function AdminTimetablePage() {
 
         {!loading && !error && data && (
           <>
-            {notice && <Alert variant="success">{notice}</Alert>}
 
             <Card>
               <CardHeader>
@@ -307,7 +307,7 @@ export default function AdminTimetablePage() {
                                 <Button variant="outline" size="sm" onClick={() => startEdit(entry)}>
                                   Edit
                                 </Button>
-                                <Button variant="danger" size="sm" onClick={() => onDelete(entry)}>
+                                <Button variant="danger" size="sm" onClick={() => setConfirmDelete(entry)}>
                                   Delete
                                 </Button>
                               </div>
@@ -322,6 +322,38 @@ export default function AdminTimetablePage() {
             </Card>
           </>
         )}
+        <Modal
+          isOpen={confirmDelete !== null}
+          onClose={() => setConfirmDelete(null)}
+          title="Delete timetable entry?"
+          size="sm"
+        >
+          {confirmDelete && (
+            <div className="space-y-4">
+              <p className="text-sm text-neutral-600">
+                Delete {confirmDelete.subject_name ?? 'this lesson'} on{' '}
+                {DAY_NAMES[confirmDelete.day_of_week - 1]}{' '}
+                {confirmDelete.start_time}
+                {confirmDelete.class_name
+                  ? ` for ${confirmDelete.class_name}`
+                  : ''}
+                ? This cannot be undone.
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setConfirmDelete(null)}>
+                  Keep entry
+                </Button>
+                <Button
+                  variant="danger"
+                  isLoading={deleting}
+                  onClick={() => void onDelete(confirmDelete)}
+                >
+                  Delete entry
+                </Button>
+              </div>
+            </div>
+          )}
+        </Modal>
       </div>
     </AdminLayout>
   );
